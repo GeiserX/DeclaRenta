@@ -4,13 +4,13 @@
 
 DeclaRenta no tiene backend. No hay servidor que reciba tus datos. La aplicación web es un conjunto de ficheros estáticos (HTML, CSS, JavaScript) que se ejecutan íntegramente en tu navegador.
 
-## Sin analítica, sin tracking, sin telemetría
+## Analítica y telemetría
 
-No hay Google Analytics, ni cookies de terceros, ni píxeles de seguimiento, ni ninguna forma de telemetría. No se recopila ningún dato de uso.
+La aplicación fiscal no usa analítica, cookies de terceros, píxeles de seguimiento ni telemetría. La documentación pública cuenta las visitas con Umami, alojado en un servidor propio, sin cookies. Umami no recibe los ficheros ni los datos de la aplicación fiscal.
 
 ## Única conexión de red
 
-La única petición que DeclaRenta realiza a Internet es a la **API pública del BCE** (`data-api.ecb.europa.eu`) para obtener tipos de cambio oficiales. Esta petición no contiene ningún dato personal ni financiero: solo solicita tipos de cambio para un año y divisa concretos.
+La única petición que la aplicación fiscal realiza a Internet es a la **API pública del BCE** (`data-api.ecb.europa.eu`) para obtener tipos de cambio oficiales. Esta petición no contiene ningún dato personal ni financiero: solo solicita tipos de cambio para un año y divisa concretos.
 
 ## Procesamiento local
 
