@@ -8,6 +8,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/GeiserX/DeclaRenta?style=flat-square" alt="Licencia"/></a>
   <a href="https://hub.docker.com/r/drumsergio/declarenta"><img src="https://img.shields.io/docker/pulls/drumsergio/declarenta?style=flat-square&logo=docker" alt="Descargas en Docker Hub"/></a>
   <a href="https://github.com/GeiserX/DeclaRenta/stargazers"><img src="https://img.shields.io/github/stars/GeiserX/DeclaRenta?style=flat-square&logo=github" alt="Estrellas"/></a>
+  <a href="https://owndata.club/projects/declarenta/"><img src="https://owndata.club/assets/badge/member.svg" alt="Member of OwnDataClub"/></a>
 </p>
 
 DeclaRenta es una aplicación web gratuita que lee los informes de tu broker extranjero y calcula las casillas de la renta con FIFO y los tipos de cambio oficiales del BCE. Renta Web no importa esos datos, así que sin esto hay que hacerlo a mano. Funciona en [declarenta.com](https://declarenta.com) sin registro, o en tu propio equipo con Docker.
