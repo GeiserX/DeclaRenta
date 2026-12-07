@@ -160,7 +160,7 @@ const eu: TranslationKeys = {
   "footer.support": "Lagundu proiektu honi",
   "support.title": "Lagundu proiektu honi",
   "support.intro": "DeclaRenta doakoa eta kode irekikoa da, eta pertsona bakar batek mantentzen du. Erabilgarria bazaizu, hauek dira laguntzeko moduak.",
-  "support.disclosure_label": "Publizitatea.",
+  "support.disclosure_label": "Oharra.",
   "support.disclosure": "Hurrengo hiru zerrendetako estekak afiliatu-estekak dira: haien bidez izena ematen baduzu edo erosten baduzu, egileak komisio bat jasotzen du, zuretzat kostu gehigarririk gabe. DeclaRentak ez die zure daturik bidaltzen.",
   "support.group_crypto_tax": "Kriptomoneten zergak",
   "support.cointracking": "kriptomoneten zerga-txostenak. % 10eko deskontua ordainpeko edozein planetan G962413 kodearekin.",

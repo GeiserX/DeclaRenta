@@ -23,10 +23,10 @@ describe("support dialog", () => {
     document.body.innerHTML = "";
   });
 
-  it("opens with the Spanish «Publicidad» disclosure before every affiliate link", () => {
+  it("opens with the Spanish «Nota» disclosure before every affiliate link", () => {
     const root = parse(renderSupportHtml());
     const html = root.innerHTML;
-    const disclosure = html.indexOf("Publicidad.");
+    const disclosure = html.indexOf("Nota.");
     expect(disclosure).toBeGreaterThan(-1);
     const links = [...root.querySelectorAll("a")];
     const affiliate = links.filter((a) => AFFILIATE_HOSTS.includes(new URL(a.href).host));
@@ -58,7 +58,7 @@ describe("support dialog", () => {
     await setLocale("en");
     const text = parse(renderSupportHtml()).textContent;
     expect(text).toContain("Disclosure.");
-    expect(text).not.toContain("Publicidad.");
+    expect(text).not.toContain("Nota.");
   });
 
   it("opens as a modal dialog and closes from its button", () => {

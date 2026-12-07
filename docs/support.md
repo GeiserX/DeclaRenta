@@ -4,7 +4,7 @@ DeclaRenta es gratuito y de código abierto, y lo mantiene una sola persona. Est
 
 ## Herramientas y alojamiento
 
-**Publicidad.** Los enlaces de esta tabla son enlaces de afiliado: si te registras o compras con ellos, el autor recibe una comisión sin coste extra para ti. DeclaRenta no les envía ningún dato tuyo: solo los abres tú, con un clic.
+**Nota.** Los enlaces de esta tabla son enlaces de afiliado: si te registras o compras con ellos, el autor recibe una comisión sin coste extra para ti. DeclaRenta no les envía ningún dato tuyo: solo los abres tú, con un clic.
 
 | Servicio | Para qué sirve | Qué obtienes |
 |---|---|---|

@@ -159,7 +159,7 @@ const gl: TranslationKeys = {
   "footer.support": "Apoia este proxecto",
   "support.title": "Apoia este proxecto",
   "support.intro": "DeclaRenta é gratuíto e de código aberto, e manténo unha soa persoa. Se che resulta útil, estas son as formas de apoialo.",
-  "support.disclosure_label": "Publicidade.",
+  "support.disclosure_label": "Nota.",
   "support.disclosure": "As ligazóns das tres listas seguintes son ligazóns de afiliado: se te rexistras ou mercas con elas, o autor recibe unha comisión sen custo extra para ti. DeclaRenta non lles envía ningún dato teu.",
   "support.group_crypto_tax": "Impostos de criptomoedas",
   "support.cointracking": "informes fiscais de criptomoedas. 10 % de desconto en calquera plan de pagamento co código G962413.",

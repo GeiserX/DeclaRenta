@@ -165,7 +165,7 @@ const es = {
   "footer.support": "Apoya este proyecto",
   "support.title": "Apoya este proyecto",
   "support.intro": "DeclaRenta es gratuito y de código abierto, y lo mantiene una sola persona. Si te resulta útil, estas son las formas de apoyarlo.",
-  "support.disclosure_label": "Publicidad.",
+  "support.disclosure_label": "Nota.",
   "support.disclosure": "Los enlaces de las tres listas siguientes son enlaces de afiliado: si te registras o compras con ellos, el autor recibe una comisión sin coste extra para ti. DeclaRenta no les envía ningún dato tuyo.",
   "support.group_crypto_tax": "Impuestos de criptomonedas",
   "support.cointracking": "informes fiscales de criptomonedas. 10 % de descuento en cualquier plan de pago con el código G962413.",

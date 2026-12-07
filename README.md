@@ -59,7 +59,7 @@ DeclaRenta es una ayuda de cálculo, no asesoramiento fiscal. Comprueba cada imp
 
 ## Apoya este proyecto
 
-**Publicidad.** Los enlaces de esta lista son enlaces de afiliado: si te registras o compras con ellos, el autor recibe una comisión sin coste extra para ti.
+**Nota.** Los enlaces de esta lista son enlaces de afiliado: si te registras o compras con ellos, el autor recibe una comisión sin coste extra para ti.
 
 - [CoinTracking](https://cointracking.info?ref=G962413): informes fiscales de criptomonedas, con un 10 % de descuento en cualquier plan de pago (código `G962413`).
 - [Koinly](https://koinly.io/?via=FFF185D5): informes fiscales de criptomonedas con formato para España.
