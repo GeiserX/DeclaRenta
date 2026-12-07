@@ -1,6 +1,6 @@
 # Apoya este proyecto
 
-DeclaRenta es gratuito y de código abierto, y lo mantiene una sola persona. Estas son las formas de apoyarlo, desde las que no te cuestan nada hasta el apoyo directo. En la web, el botón **Apoya este proyecto** del pie de página abre la misma lista.
+DeclaRenta es gratuito y de código abierto, y lo mantiene una sola persona. Estas son las formas de apoyarlo, desde las que no te cuestan nada hasta el apoyo directo. En la web, el botón **Apoya este proyecto** del pie de página abre la misma lista, salvo la estrella en GitHub, que tiene su propio enlace en el pie.
 
 ## Herramientas y alojamiento
 
@@ -12,8 +12,8 @@ DeclaRenta es gratuito y de código abierto, y lo mantiene una sola persona. Est
 | [Koinly](https://koinly.io/?via=FFF185D5) | informes fiscales de criptomonedas con formato para España | precio normal |
 | [BitBox](https://bitbox.swiss/?ref=zqjjajhn) | cartera hardware de código abierto, hecha en Suiza | precio normal |
 | [Ledger](https://shop.ledger.com/?r=338845272f7e) | cartera hardware que guarda las claves fuera del ordenador conectado | precio normal |
-| [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) | un VPS para alojar DeclaRenta con [Docker](getting-started.md#docker) | 20 % de descuento en el primer plan con el código `ZETQINFOOMAB` |
-| [Railway](https://railway.com?referralCode=QfZlHJ) | la imagen Docker como servicio gestionado, sin servidor que mantener | 20 $ de crédito inicial |
+| [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) | un VPS para alojar DeclaRenta con [Docker](getting-started.md#docker) | hasta un 20 % de descuento en el primer plan de 12 meses o más, con el código `ZETQINFOOMAB` |
+| [Railway](https://railway.com?referralCode=QfZlHJ) | la imagen Docker como servicio gestionado, sin servidor que mantener | 20 $ de crédito al pasar a un plan de pago |
 
 Todas las ofertas y formas de apoyar los proyectos de GeiserX están en [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
 

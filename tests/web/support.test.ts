@@ -54,6 +54,14 @@ describe("support dialog", () => {
     expect(cashpilot.rel).not.toContain("sponsored");
   });
 
+  it("puts the opening focus on the heading, so the disclosure is in view", () => {
+    const root = parse(renderSupportHtml());
+    const heading = root.querySelector("#support-title")!;
+    expect(heading.hasAttribute("autofocus")).toBe(true);
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+    expect(root.querySelectorAll("[autofocus]")).toHaveLength(1);
+  });
+
   it("follows the active language", async () => {
     await setLocale("en");
     const text = parse(renderSupportHtml()).textContent;

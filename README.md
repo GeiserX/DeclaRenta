@@ -64,7 +64,7 @@ DeclaRenta es una ayuda de cálculo, no asesoramiento fiscal. Comprueba cada imp
 - [CoinTracking](https://cointracking.info?ref=G962413): informes fiscales de criptomonedas, con un 10 % de descuento en cualquier plan de pago (código `G962413`).
 - [Koinly](https://koinly.io/?via=FFF185D5): informes fiscales de criptomonedas con formato para España.
 - [BitBox](https://bitbox.swiss/?ref=zqjjajhn) y [Ledger](https://shop.ledger.com/?r=338845272f7e): carteras hardware de autocustodia.
-- [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) (20 % de descuento en el primer plan, código `ZETQINFOOMAB`) y [Railway](https://railway.com?referralCode=QfZlHJ) (20 $ de crédito inicial) para alojar tu propio DeclaRenta.
+- [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) (hasta un 20 % de descuento en el primer plan de 12 meses o más, código `ZETQINFOOMAB`) y [Railway](https://railway.com?referralCode=QfZlHJ) (20 $ de crédito al pasar a un plan de pago) para alojar tu propio DeclaRenta.
 
 [CashPilot](https://github.com/GeiserX/CashPilot) es un panel autoalojado que ejecuta aplicaciones de ingresos pasivos en el hardware que ya tienes. Lo que gana depende de tu país, tu proveedor de internet y tu hardware. Sus enlaces de registro son enlaces de referido que también apoyan estos proyectos. Todas las ofertas están en [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
 

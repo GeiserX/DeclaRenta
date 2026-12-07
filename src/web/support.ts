@@ -4,6 +4,8 @@
  * Opens as a native <dialog> from the footer button, only when the visitor
  * clicks it. The text comes from the i18n system; the links are fixed here.
  * The affiliate links sit after the disclosure paragraph (LSSI-CE art. 20).
+ * Focus goes to the heading, so the dialog opens at the top with the
+ * disclosure in view, even when it scrolls on a short screen.
  */
 
 import { t, type TranslationKey } from "../i18n/index.js";
@@ -77,7 +79,7 @@ export function renderSupportHtml(): string {
 
   return `
     <div class="disclaimer-content support-content">
-      <h3 id="support-title">${esc(t("support.title"))}</h3>
+      <h3 id="support-title" tabindex="-1" autofocus>${esc(t("support.title"))}</h3>
       <p>${esc(t("support.intro"))}</p>
       <p class="support-disclosure"><strong>${esc(t("support.disclosure_label"))}</strong> ${esc(t("support.disclosure"))}</p>
       ${groups}
@@ -86,7 +88,7 @@ export function renderSupportHtml(): string {
       <p>${esc(t("support.hub"))} ${link("geiserx.github.io/referrals", HUB_URL, PLAIN_REL)}</p>
       <h4>${esc(t("support.direct"))}</h4>
       <p>${sponsors}</p>
-      <button type="button" class="disclaimer-accept support-close" autofocus>${esc(t("support.close"))}</button>
+      <button type="button" class="disclaimer-accept support-close">${esc(t("support.close"))}</button>
     </div>
   `;
 }
