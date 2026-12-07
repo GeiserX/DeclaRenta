@@ -129,9 +129,9 @@ Detalle en [Privacidad](privacidad.md).
 - Problemas de seguridad: la [política de seguridad](https://github.com/GeiserX/DeclaRenta/blob/main/SECURITY.md), sin abrir una incidencia pública.
 - Para contribuir un parser o una regla fiscal: [Desarrollo](development.md).
 
-## Apoya este proyecto
+## Herramientas y descuentos útiles
 
-DeclaRenta es gratuito. Si te resulta útil, en [Apoya este proyecto](support.md) tienes las formas de apoyarlo: una estrella en GitHub, el patrocinio directo y ofertas de herramientas de impuestos de criptomonedas y de alojamiento.
+¿Declaras criptomonedas de varios exchanges o quieres alojar tu propia instancia? En [Herramientas y descuentos](tools.md) tienes herramientas de impuestos de criptomonedas con descuento (CoinTracking y CoinLedger, un 10 %) y un VPS con descuento para alojar DeclaRenta.
 
 ## Licencia
 

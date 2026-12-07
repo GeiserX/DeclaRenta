@@ -42,7 +42,7 @@ nav = [
       { Privacidad = "privacidad.md" },
     ] },
   { Desarrollo = "development.md" },
-  { "Apoya este proyecto" = "support.md" },
+  { "Herramientas y descuentos" = "tools.md" },
 ]
 
 [project.validation]
