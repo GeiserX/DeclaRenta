@@ -15,7 +15,7 @@ function parse(html: string): HTMLElement {
   return div;
 }
 
-const AFFILIATE_HOSTS = ["cointracking.info", "koinly.io", "www.hostinger.com", "railway.com"];
+const REFERRAL_HOSTS = ["cointracking.info", "koinly.io", "www.hostinger.com", "railway.com"];
 
 describe("support dialog", () => {
   afterEach(async () => {
@@ -31,9 +31,9 @@ describe("support dialog", () => {
     expect(html.indexOf("<a ")).toBeGreaterThan(disclosure);
     expect(html).not.toContain("Nota.");
     const links = [...root.querySelectorAll("a")];
-    const affiliate = links.filter((a) => AFFILIATE_HOSTS.includes(new URL(a.href).host));
-    expect(affiliate.map((a) => new URL(a.href).host).sort()).toEqual([...AFFILIATE_HOSTS].sort());
-    for (const a of affiliate) {
+    const referral = links.filter((a) => REFERRAL_HOSTS.includes(new URL(a.href).host));
+    expect(referral.map((a) => new URL(a.href).host).sort()).toEqual([...REFERRAL_HOSTS].sort());
+    for (const a of referral) {
       expect(a.rel).toContain("sponsored");
       expect(a.target).toBe("_blank");
       expect(html.indexOf(a.outerHTML)).toBeGreaterThan(disclosure);
@@ -51,7 +51,7 @@ describe("support dialog", () => {
     expect(hrefs).toContain("https://github.com/sponsors/geiserx");
     expect(hrefs.some((h) => h.includes("patreon"))).toBe(false);
     expect(hrefs).toContain("https://www.buymeacoffee.com/geiser");
-    // Non-affiliate links carry no sponsored mark.
+    // Links that are not referral links carry no sponsored mark.
     const cashpilot = [...root.querySelectorAll("a")].find((a) => a.href.includes("CashPilot"))!;
     expect(cashpilot.rel).not.toContain("sponsored");
   });

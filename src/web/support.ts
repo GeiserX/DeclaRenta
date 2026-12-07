@@ -23,7 +23,7 @@ interface SupportGroup {
 }
 
 /** Referral links, grouped by what the visitor would use them for. */
-const AFFILIATE_GROUPS: SupportGroup[] = [
+const REFERRAL_GROUPS: SupportGroup[] = [
   {
     title: "support.group_crypto_tax",
     links: [
@@ -51,7 +51,7 @@ const SPONSORS: { name: string; url: string }[] = [
   { name: "Buy Me a Coffee", url: "https://www.buymeacoffee.com/geiser" },
 ];
 
-const AFFILIATE_REL = "sponsored noopener noreferrer";
+const REFERRAL_REL = "sponsored noopener noreferrer";
 const PLAIN_REL = "noopener noreferrer";
 
 function link(name: string, url: string, rel: string): string {
@@ -60,11 +60,11 @@ function link(name: string, url: string, rel: string): string {
 
 /** The dialog body. Exported for tests. */
 export function renderSupportHtml(): string {
-  const groups = AFFILIATE_GROUPS.map(
+  const groups = REFERRAL_GROUPS.map(
     (g) => `
       <h4>${esc(t(g.title))}</h4>
       <ul>
-        ${g.links.map((l) => `<li>${link(l.name, l.url, AFFILIATE_REL)}: ${esc(t(l.key))}</li>`).join("")}
+        ${g.links.map((l) => `<li>${link(l.name, l.url, REFERRAL_REL)}: ${esc(t(l.key))}</li>`).join("")}
       </ul>`,
   ).join("");
   const sponsors = SPONSORS.map((s) => link(s.name, s.url, PLAIN_REL)).join(" · ");
