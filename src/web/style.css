@@ -1458,10 +1458,20 @@ footer a:hover {
     border-color 0.2s;
 }
 
+/* The footer button opens the support dialog; it must not look like the
+   filled primary button the global button rule paints. */
+button.sponsor-btn {
+  font-family: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
 .sponsor-btn:hover {
   background: rgba(219, 39, 119, 0.2);
   border-color: rgba(219, 39, 119, 0.5);
   text-decoration: none;
+  transform: none;
+  box-shadow: none;
 }
 
 .sponsor-btn svg {
@@ -1508,6 +1518,37 @@ footer a:hover {
   line-height: 1.7;
   color: var(--muted);
   margin-bottom: 0.75rem;
+}
+
+.support-content h4 {
+  font-size: 0.9rem;
+  margin: 1rem 0 0.35rem;
+  color: var(--text);
+}
+
+.support-content ul {
+  margin: 0 0 0.5rem 1.1rem;
+  padding: 0;
+}
+
+.support-content li {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--muted);
+  margin-bottom: 0.25rem;
+}
+
+.support-content p.support-disclosure {
+  color: var(--text);
+}
+
+.support-content a {
+  color: var(--accent-text);
+}
+
+.support-dialog {
+  max-height: 90vh;
+  overflow-y: auto;
 }
 
 .disclaimer-accept {

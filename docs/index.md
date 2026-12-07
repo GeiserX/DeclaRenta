@@ -129,6 +129,10 @@ Detalle en [Privacidad](privacidad.md).
 - Problemas de seguridad: la [política de seguridad](https://github.com/GeiserX/DeclaRenta/blob/main/SECURITY.md), sin abrir una incidencia pública.
 - Para contribuir un parser o una regla fiscal: [Desarrollo](development.md).
 
+## Apoya este proyecto
+
+DeclaRenta es gratuito. Si te resulta útil, en [Apoya este proyecto](support.md) tienes las formas de apoyarlo: una estrella en GitHub, el patrocinio directo y enlaces de afiliado a herramientas de impuestos de criptomonedas, carteras hardware y alojamiento.
+
 ## Licencia
 
 DeclaRenta se publica bajo [AGPL-3.0-or-later](https://github.com/GeiserX/DeclaRenta/blob/main/LICENSE). Si ofreces una versión modificada como servicio en red, debes ofrecer su código fuente a sus usuarios.

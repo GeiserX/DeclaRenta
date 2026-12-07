@@ -161,6 +161,26 @@ const es = {
     "Esta herramienta es meramente informativa y no constituye asesoramiento fiscal ni jurídico. Los resultados generados deben ser verificados por el usuario y/o un profesional cualificado antes de ser utilizados en cualquier declaración tributaria.\n\nDeclaRenta no se responsabiliza de errores, omisiones ni de las consecuencias derivadas del uso de esta información. El usuario es el único responsable de la veracidad y exactitud de los datos introducidos y de las declaraciones presentadas ante la Agencia Tributaria.\n\nLos tipos de cambio proceden del Banco Central Europeo (BCE). Los cálculos fiscales se basan en la normativa vigente (LIRPF, Ley del Patrimonio, Orden EHA/3290/2008) pero pueden no cubrir todos los supuestos ni reflejar cambios normativos posteriores a la última actualización del software.",
   "disclaimer.accept": "Entendido",
 
+  // Support modal
+  "footer.support": "Apoya este proyecto",
+  "support.title": "Apoya este proyecto",
+  "support.intro": "DeclaRenta es gratuito y de código abierto, y lo mantiene una sola persona. Si te resulta útil, estas son las formas de apoyarlo.",
+  "support.disclosure_label": "Publicidad.",
+  "support.disclosure": "Los enlaces de las tres listas siguientes son enlaces de afiliado: si te registras o compras con ellos, el autor recibe una comisión sin coste extra para ti. DeclaRenta no les envía ningún dato tuyo.",
+  "support.group_crypto_tax": "Impuestos de criptomonedas",
+  "support.cointracking": "informes fiscales de criptomonedas. 10 % de descuento en cualquier plan de pago con el código G962413.",
+  "support.koinly": "informes fiscales de criptomonedas, con formato para España.",
+  "support.group_wallets": "Carteras hardware de autocustodia",
+  "support.bitbox": "cartera hardware de código abierto, hecha en Suiza.",
+  "support.ledger": "cartera hardware que guarda las claves fuera del ordenador conectado.",
+  "support.group_hosting": "Alojar tu propio DeclaRenta",
+  "support.hostinger": "un VPS para la imagen Docker. 20 % de descuento en el primer plan con el código ZETQINFOOMAB.",
+  "support.railway": "la imagen Docker como servicio gestionado, sin servidor que mantener. 20 $ de crédito inicial.",
+  "support.cashpilot": "un panel autoalojado que ejecuta aplicaciones de ingresos pasivos en el hardware que ya tienes. Lo que gana depende de tu país, tu proveedor de internet y tu hardware. Sus enlaces de registro son enlaces de referido que también apoyan estos proyectos.",
+  "support.hub": "Todas las ofertas y formas de apoyo:",
+  "support.direct": "Apoyo directo",
+  "support.close": "Cerrar",
+
   // Accessibility
   "a11y.skip_link": "Saltar al contenido",
   "a11y.nav_label": "Ajustes",
