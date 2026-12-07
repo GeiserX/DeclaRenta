@@ -3,9 +3,9 @@
  *
  * Opens as a native <dialog> from the footer button, only when the visitor
  * clicks it. The text comes from the i18n system; the links are fixed here.
- * The affiliate links sit after the disclosure paragraph (LSSI-CE art. 20).
- * Focus goes to the heading, so the dialog opens at the top with the
- * disclosure in view, even when it scrolls on a short screen.
+ * One short note says the links are referral links before any link
+ * (LSSI-CE art. 20). Focus goes to the heading, so the dialog opens at the
+ * top with that note in view, even when it scrolls on a short screen.
  */
 
 import { t, type TranslationKey } from "../i18n/index.js";
@@ -22,20 +22,13 @@ interface SupportGroup {
   links: SupportLink[];
 }
 
-/** Affiliate links, grouped by what the visitor would use them for. */
+/** Referral links, grouped by what the visitor would use them for. */
 const AFFILIATE_GROUPS: SupportGroup[] = [
   {
     title: "support.group_crypto_tax",
     links: [
       { name: "CoinTracking", url: "https://cointracking.info?ref=G962413", key: "support.cointracking" },
       { name: "Koinly", url: "https://koinly.io/?via=FFF185D5", key: "support.koinly" },
-    ],
-  },
-  {
-    title: "support.group_wallets",
-    links: [
-      { name: "BitBox", url: "https://bitbox.swiss/?ref=zqjjajhn", key: "support.bitbox" },
-      { name: "Ledger", url: "https://shop.ledger.com/?r=338845272f7e", key: "support.ledger" },
     ],
   },
   {
@@ -55,7 +48,6 @@ const CASHPILOT_URL = "https://github.com/GeiserX/CashPilot";
 const HUB_URL = "https://geiserx.github.io/referrals/";
 const SPONSORS: { name: string; url: string }[] = [
   { name: "GitHub Sponsors", url: "https://github.com/sponsors/geiserx" },
-  { name: "Patreon", url: "https://www.patreon.com/geiser" },
   { name: "Buy Me a Coffee", url: "https://www.buymeacoffee.com/geiser" },
 ];
 
@@ -81,7 +73,7 @@ export function renderSupportHtml(): string {
     <div class="disclaimer-content support-content">
       <h3 id="support-title" tabindex="-1" autofocus>${esc(t("support.title"))}</h3>
       <p>${esc(t("support.intro"))}</p>
-      <p class="support-disclosure"><strong>${esc(t("support.disclosure_label"))}</strong> ${esc(t("support.disclosure"))}</p>
+      <p class="support-note">${esc(t("support.note"))}</p>
       ${groups}
       <h4>CashPilot</h4>
       <p>${link("CashPilot", CASHPILOT_URL, PLAIN_REL)}: ${esc(t("support.cashpilot"))}</p>

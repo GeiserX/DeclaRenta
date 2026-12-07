@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The footer "Apoya este proyecto" dialog: the disclosure comes before the
- * first affiliate link, every affiliate link is marked rel="sponsored", and
- * the text follows the active language.
+ * The footer "Apoya este proyecto" dialog: one short referral note comes
+ * before every link, every referral link is marked rel="sponsored", and the
+ * text follows the active language.
  */
 
 import { describe, it, expect, afterEach } from "vitest";
@@ -15,7 +15,7 @@ function parse(html: string): HTMLElement {
   return div;
 }
 
-const AFFILIATE_HOSTS = ["cointracking.info", "koinly.io", "bitbox.swiss", "shop.ledger.com", "www.hostinger.com", "railway.com"];
+const AFFILIATE_HOSTS = ["cointracking.info", "koinly.io", "www.hostinger.com", "railway.com"];
 
 describe("support dialog", () => {
   afterEach(async () => {
@@ -23,11 +23,13 @@ describe("support dialog", () => {
     document.body.innerHTML = "";
   });
 
-  it("opens with the Spanish «Nota» disclosure before every affiliate link", () => {
+  it("opens with the short Spanish referral note before every link", () => {
     const root = parse(renderSupportHtml());
     const html = root.innerHTML;
-    const disclosure = html.indexOf("Nota.");
+    const disclosure = html.indexOf("Algunos enlaces de abajo son enlaces de referido");
     expect(disclosure).toBeGreaterThan(-1);
+    expect(html.indexOf("<a ")).toBeGreaterThan(disclosure);
+    expect(html).not.toContain("Nota.");
     const links = [...root.querySelectorAll("a")];
     const affiliate = links.filter((a) => AFFILIATE_HOSTS.includes(new URL(a.href).host));
     expect(affiliate.map((a) => new URL(a.href).host).sort()).toEqual([...AFFILIATE_HOSTS].sort());
@@ -47,7 +49,7 @@ describe("support dialog", () => {
     expect(hrefs).toContain("https://github.com/GeiserX/CashPilot");
     expect(hrefs).toContain("https://geiserx.github.io/referrals/");
     expect(hrefs).toContain("https://github.com/sponsors/geiserx");
-    expect(hrefs).toContain("https://www.patreon.com/geiser");
+    expect(hrefs.some((h) => h.includes("patreon"))).toBe(false);
     expect(hrefs).toContain("https://www.buymeacoffee.com/geiser");
     // Non-affiliate links carry no sponsored mark.
     const cashpilot = [...root.querySelectorAll("a")].find((a) => a.href.includes("CashPilot"))!;
@@ -65,8 +67,8 @@ describe("support dialog", () => {
   it("follows the active language", async () => {
     await setLocale("en");
     const text = parse(renderSupportHtml()).textContent;
-    expect(text).toContain("Disclosure.");
-    expect(text).not.toContain("Nota.");
+    expect(text).toContain("Some links below are referral links");
+    expect(text).not.toContain("Algunos enlaces");
   });
 
   it("opens as a modal dialog and closes from its button", () => {

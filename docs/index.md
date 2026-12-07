@@ -131,7 +131,7 @@ Detalle en [Privacidad](privacidad.md).
 
 ## Apoya este proyecto
 
-DeclaRenta es gratuito. Si te resulta útil, en [Apoya este proyecto](support.md) tienes las formas de apoyarlo: una estrella en GitHub, el patrocinio directo y enlaces de afiliado a herramientas de impuestos de criptomonedas, carteras hardware y alojamiento.
+DeclaRenta es gratuito. Si te resulta útil, en [Apoya este proyecto](support.md) tienes las formas de apoyarlo: una estrella en GitHub, el patrocinio directo y ofertas de herramientas de impuestos de criptomonedas y de alojamiento.
 
 ## Licencia
 

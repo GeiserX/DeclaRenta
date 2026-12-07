@@ -58,7 +58,7 @@ src/
     casilla-detail.ts  Expandable casilla cards with legal references
     year-compare.ts    Year-over-year comparison (localStorage persistence)
     disclaimer.ts  Legal disclaimer modal
-    support.ts     "Apoya este proyecto" modal (footer button; affiliate links after the disclosure)
+    support.ts     "Apoya este proyecto" modal (footer button; one short referral note before the links)
     style.css      Full CSS (dark/light themes, sidebar layout, splash, responsive)
   i18n/          Internationalization
     index.ts     t() function, locale management, localechange event
