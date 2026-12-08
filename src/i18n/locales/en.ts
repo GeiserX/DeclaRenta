@@ -153,6 +153,23 @@ const en: TranslationKeys = {
     "This tool is for informational purposes only and does not constitute tax or legal advice. The generated results must be verified by the user and/or a qualified professional before being used in any tax filing.\n\nDeclaRenta is not responsible for errors, omissions, or the consequences arising from the use of this information. The user is solely responsible for the accuracy of the data entered and the declarations filed with the Spanish Tax Agency (AEAT).\n\nExchange rates are sourced from the European Central Bank (ECB). Tax calculations are based on current legislation (LIRPF, Wealth Tax Act, Order EHA/3290/2008) but may not cover all scenarios or reflect regulatory changes after the last software update.",
   "disclaimer.accept": "Understood",
 
+  // Useful tools dialog
+  "footer.tools": "Useful tools",
+  "tools.title": "Useful tools",
+  "tools.intro": "If you trade crypto on several exchanges, these tools gather your full history and work out your gains and losses. They pair well with DeclaRenta:",
+  "tools.group_crypto_tax": "Crypto tax",
+  "tools.cointracking": "imports the trades from your exchanges and wallets and builds tax reports. 10% off with the code G962413.",
+  "tools.coinledger": "crypto tax reports from your exchanges and wallets. 10% off with the code CRYPTOTAX10.",
+  "tools.koinly": "crypto tax reports, with a format for Spain.",
+  "tools.group_hosting": "Host your own instance",
+  "tools.hostinger": "a VPS if you want to host your own instance with the Docker image. Up to 20% off your first 12+ month plan with the code ZETQINFOOMAB.",
+  "tools.cashpilot": "another project by the same author, a self-hosted dashboard that puts the hardware you already have to work.",
+  "tools.hub": "More tools and discounts:",
+  "tools.note": "Some links may be affiliate links: if you use them, the author may earn a small commission at no extra cost to you.",
+  "tools.direct": "Direct support:",
+  "tools.close": "Close",
+  "tools.hint_crypto": "Need your full crypto history from several exchanges?",
+
   "a11y.skip_link": "Skip to content",
   "a11y.nav_label": "Settings",
   "a11y.lang_label": "Language",

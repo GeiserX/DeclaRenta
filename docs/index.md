@@ -129,6 +129,10 @@ Detalle en [Privacidad](privacidad.md).
 - Problemas de seguridad: la [política de seguridad](https://github.com/GeiserX/DeclaRenta/blob/main/SECURITY.md), sin abrir una incidencia pública.
 - Para contribuir un parser o una regla fiscal: [Desarrollo](development.md).
 
+## Herramientas y descuentos útiles
+
+¿Declaras criptomonedas de varios exchanges o quieres alojar tu propia instancia? En [Herramientas y descuentos](tools.md) tienes herramientas de impuestos de criptomonedas con descuento (CoinTracking y CoinLedger, un 10 %) y un VPS con descuento para alojar DeclaRenta.
+
 ## Licencia
 
 DeclaRenta se publica bajo [AGPL-3.0-or-later](https://github.com/GeiserX/DeclaRenta/blob/main/LICENSE). Si ofreces una versión modificada como servicio en red, debes ofrecer su código fuente a sus usuarios.

@@ -156,6 +156,23 @@ const eu: TranslationKeys = {
     "Tresna hau informazio-helburuetarako soilik da eta ez du zerga- edo lege-aholkularitza osatzen. Sortutako emaitzak erabiltzaileak eta/edo profesional kualifikatu batek egiaztatu behar ditu edozein zerga-aitorpenean erabili aurretik.\n\nDeclaRenta ez da informazio honen erabileratik eratorritako akats, omisio edo ondorioen erantzulea. Erabiltzailea da sartutako datuen eta Zerga Agentzian aurkeztutako aitorpenen zehaztasunaren erantzule bakarra.\n\nTruke-tasak Europako Banku Zentraletik (EBZ) datoz. Zerga-kalkuluak indarrean dagoen araudian oinarritzen dira (LIRPF, Ondare Zerga, EHA/3290/2008 Agindua) baina baliteke supostu guztiak ez estaltzea edo softwarearen azken eguneratzearen ondorengo arau-aldaketak ez islatzea.",
   "disclaimer.accept": "Ulertuta",
 
+  // Useful tools dialog
+  "footer.tools": "Tresna erabilgarriak",
+  "tools.title": "Tresna erabilgarriak",
+  "tools.intro": "Kriptomonetekin hainbat exchangetan aritzen bazara, tresna hauek zure historia osoa biltzen dute eta irabaziak eta galerak kalkulatzen dituzte. DeclaRentarekin ondo uztartzen dira:",
+  "tools.group_crypto_tax": "Kriptomoneten zergak",
+  "tools.cointracking": "zure exchange eta zorroetako eragiketak inportatzen ditu eta zerga-txostenak sortzen ditu. % 10eko deskontua G962413 kodearekin.",
+  "tools.coinledger": "kriptomoneten zerga-txostenak, zure exchange eta zorroetatik abiatuta. % 10eko deskontua CRYPTOTAX10 kodearekin.",
+  "tools.koinly": "kriptomoneten zerga-txostenak, Espainiarako formatuarekin.",
+  "tools.group_hosting": "Zure instantzia propioa ostatatu",
+  "tools.hostinger": "VPS bat, zure instantzia propioa Docker irudiarekin ostatatu nahi baduzu. % 20ra arteko deskontua 12 hilabeteko edo gehiagoko lehen planean, ZETQINFOOMAB kodearekin.",
+  "tools.cashpilot": "egile beraren beste proiektu bat, dagoeneko duzun hardwarea lanean jartzen duen panel autoostatatua.",
+  "tools.hub": "Tresna eta deskontu gehiago:",
+  "tools.note": "Esteka batzuk afiliazio-estekak izan daitezke: erabiltzen badituzu, egileak komisio txiki bat jaso dezake, zuretzat kostu gehigarririk gabe.",
+  "tools.direct": "Laguntza zuzena:",
+  "tools.close": "Itxi",
+  "tools.hint_crypto": "Zure kriptomoneten historia osoa behar duzu hainbat exchangetatik?",
+
   "a11y.skip_link": "Edukira salto egin",
   "a11y.nav_label": "Ezarpenak",
   "a11y.lang_label": "Hizkuntza",

@@ -57,6 +57,19 @@ Errores y propuestas: [GitHub Issues](https://github.com/GeiserX/DeclaRenta/issu
 
 DeclaRenta es una ayuda de cálculo, no asesoramiento fiscal. Comprueba cada importe, o pídeselo a un profesional, antes de presentarlo a la Agencia Tributaria: la declaración es responsabilidad de quien la firma.
 
+## Herramientas y descuentos útiles
+
+Si declaras criptomonedas o quieres alojar tu propia instancia, estas herramientas y descuentos encajan bien con DeclaRenta:
+
+- **[CoinTracking](https://cointracking.info?ref=G962413)** — reúne las operaciones de tus exchanges y monederos y genera los informes fiscales de tus criptomonedas; **10 % de descuento** con el código `G962413`.
+- **[CoinLedger](https://coinledger.io?fpr=yzipn7)** — informes fiscales de criptomonedas a partir de tus exchanges y monederos; **10 % de descuento** con el código `CRYPTOTAX10`.
+- **[Koinly](https://koinly.io/?via=FFF185D5)** — informes fiscales de criptomonedas con formato para España.
+- **[Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB)** — si quieres alojar tu propia instancia con la imagen Docker; **hasta un 20 % de descuento** para nuevos clientes en su primer plan de 12 meses o más con el código `ZETQINFOOMAB`.
+- **[CashPilot](https://github.com/GeiserX/CashPilot)** — otro proyecto del mismo autor, un panel autoalojado que pone a trabajar el hardware que ya tienes.
+- Más herramientas y descuentos de los proyectos de GeiserX: **[geiserx.github.io/referrals](https://geiserx.github.io/referrals/)**.
+
+<sub>Algunos enlaces pueden ser de afiliado: si los usas, el autor puede recibir una pequeña comisión sin coste extra para ti. Apoyo directo: [GitHub Sponsors](https://github.com/sponsors/geiserx) · [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).</sub>
+
 ## Licencia
 
 [AGPL-3.0-or-later](LICENSE). Si ofreces una versión modificada como servicio en red, debes ofrecer su código fuente a sus usuarios.

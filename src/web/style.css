@@ -1441,36 +1441,40 @@ footer a:hover {
   color: var(--danger-text);
 }
 
-.sponsor-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.4rem 1rem;
-  background: rgba(219, 39, 119, 0.1);
-  border: 1px solid rgba(219, 39, 119, 0.3);
-  border-radius: 20px;
-  color: #db2777;
-  font-size: 0.8rem;
-  font-weight: 600;
-  text-decoration: none;
-  transition:
-    background 0.2s,
-    border-color 0.2s;
+/* Quiet text link that opens the "Herramientas útiles" dialog (footer and
+   the Modelo 721 hint). It is a <button>, so undo the filled primary button
+   the global button rule paints. */
+.tools-link {
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 400;
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
-.sponsor-btn:hover {
-  background: rgba(219, 39, 119, 0.2);
-  border-color: rgba(219, 39, 119, 0.5);
-  text-decoration: none;
+.tools-link:hover,
+.tools-link:focus-visible {
+  background: none;
+  color: var(--text);
+  transform: none;
+  box-shadow: none;
 }
 
-.sponsor-btn svg {
-  width: 14px;
-  height: 14px;
-}
-
-.footer-sponsor {
+.footer-tools {
   margin-top: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.tools-hint {
+  margin-top: 1rem;
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 
 /* Disclaimer modal */
@@ -1508,6 +1512,45 @@ footer a:hover {
   line-height: 1.7;
   color: var(--muted);
   margin-bottom: 0.75rem;
+}
+
+.tools-content h4 {
+  font-size: 0.9rem;
+  margin: 1rem 0 0.35rem;
+  color: var(--text);
+}
+
+.tools-content ul {
+  margin: 0 0 0.5rem 1.1rem;
+  padding: 0;
+}
+
+.tools-content li {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--muted);
+  margin-bottom: 0.25rem;
+}
+
+.tools-content a {
+  color: var(--accent-text);
+}
+
+/* The affiliate note and the direct-support line: small, muted, at the
+   bottom of the dialog. */
+.tools-footnotes {
+  margin-top: 1.25rem;
+}
+
+.tools-content .tools-footnotes p {
+  font-size: 0.75rem;
+  line-height: 1.5;
+  margin: 0.25rem 0 0;
+}
+
+.tools-dialog {
+  max-height: 90vh;
+  overflow-y: auto;
 }
 
 .disclaimer-accept {

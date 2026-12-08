@@ -15,6 +15,7 @@ import { fmtEur, fmtQty } from "./format.js";
 import { esc } from "./esc.js";
 import { renderPositionsDateBanner } from "./positions-date.js";
 import { formatBrokerList } from "./missing-holdings.js";
+import { bindToolsHint, renderToolsHint } from "./tools.js";
 
 /** Return year-end date or today if the year hasn't ended yet */
 function effectiveYearEnd(year: number): string {
@@ -210,7 +211,11 @@ export function renderSection721(
   // Deadline
   html += `<div class="deadline-reminder">${t("m721.deadline")}</div>`;
 
+  // A quiet pointer to the crypto tax tools, which help with this section.
+  html += renderToolsHint();
+
   container.innerHTML = html;
+  bindToolsHint(container);
 
 }
 

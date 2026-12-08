@@ -155,6 +155,23 @@ const gl: TranslationKeys = {
     "Esta ferramenta é meramente informativa e non constitúe asesoramento fiscal nin xurídico. Os resultados xerados deben ser verificados polo usuario e/ou un profesional cualificado antes de ser utilizados en calquera declaración tributaria.\n\nDeclaRenta non se responsabiliza de erros, omisións nin das consecuencias derivadas do uso desta información. O usuario é o único responsable da veracidade e exactitude dos datos introducidos e das declaracións presentadas ante a Axencia Tributaria.\n\nOs tipos de cambio proceden do Banco Central Europeo (BCE). Os cálculos fiscais baséanse na normativa vixente (LIRPF, Lei do Patrimonio, Orde EHA/3290/2008) pero poden non cubrir todos os supostos nin reflectir cambios normativos posteriores á última actualización do software.",
   "disclaimer.accept": "Entendido",
 
+  // Useful tools dialog
+  "footer.tools": "Ferramentas útiles",
+  "tools.title": "Ferramentas útiles",
+  "tools.intro": "Se operas con criptomoedas en varios exchanges, estas ferramentas reúnen todo o teu historial e calculan as ganancias e as perdas. Encaixan ben con DeclaRenta:",
+  "tools.group_crypto_tax": "Impostos de criptomoedas",
+  "tools.cointracking": "importa as operacións dos teus exchanges e carteiras e xera informes fiscais. 10 % de desconto co código G962413.",
+  "tools.coinledger": "informes fiscais de criptomoedas a partir dos teus exchanges e carteiras. 10 % de desconto co código CRYPTOTAX10.",
+  "tools.koinly": "informes fiscais de criptomoedas, con formato para España.",
+  "tools.group_hosting": "Aloxar a túa propia instancia",
+  "tools.hostinger": "un VPS se queres aloxar a túa propia instancia coa imaxe Docker. Ata un 20 % de desconto no teu primeiro plan de 12 meses ou máis co código ZETQINFOOMAB.",
+  "tools.cashpilot": "outro proxecto do mesmo autor, un panel autoaloxado que pon a traballar o hardware que xa tes.",
+  "tools.hub": "Máis ferramentas e descontos:",
+  "tools.note": "Algunhas ligazóns poden ser de afiliado: se as usas, o autor pode recibir unha pequena comisión sen custo extra para ti.",
+  "tools.direct": "Apoio directo:",
+  "tools.close": "Pechar",
+  "tools.hint_crypto": "Precisas o historial completo das túas criptomoedas de varios exchanges?",
+
   "a11y.skip_link": "Saltar ao contido",
   "a11y.nav_label": "Axustes",
   "a11y.lang_label": "Idioma",

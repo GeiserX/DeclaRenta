@@ -19,6 +19,7 @@ import { showBrokerColumns } from "../generators/broker-columns.js";
 import { serializeFxTrace } from "../generators/fx-trace.js";
 import { normalizeDate } from "../engine/dates.js";
 import { openDisclaimer } from "./disclaimer.js";
+import { openTools } from "./tools.js";
 import {
   extractChartData,
   renderDonutChart,
@@ -1710,6 +1711,10 @@ function renderDividendsTable(report: TaxSummary) {
 
 document.getElementById("open-disclaimer")?.addEventListener("click", () => {
   openDisclaimer();
+});
+
+document.getElementById("open-tools")?.addEventListener("click", () => {
+  openTools();
 });
 
 // ---------------------------------------------------------------------------

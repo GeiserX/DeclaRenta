@@ -58,6 +58,7 @@ src/
     casilla-detail.ts  Expandable casilla cards with legal references
     year-compare.ts    Year-over-year comparison (localStorage persistence)
     disclaimer.ts  Legal disclaimer modal
+    tools.ts       "Herramientas útiles" modal (quiet footer link and Modelo 721 hint; crypto tax tools first, affiliate note as a small footnote)
     style.css      Full CSS (dark/light themes, sidebar layout, splash, responsive)
   i18n/          Internationalization
     index.ts     t() function, locale management, localechange event
