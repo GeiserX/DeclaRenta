@@ -14,7 +14,7 @@ Herramientas y descuentos que encajan bien con DeclaRenta: informes fiscales de 
 
 | Herramienta | Cómo ayuda | Descuento / código |
 |---|---|---|
-| [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) | un VPS si quieres alojar tu propia instancia con [Docker](getting-started.md#docker) | **hasta un 20 % de descuento** en tu primer plan de 12 meses o más con el código `ZETQINFOOMAB` |
+| [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) | un VPS si quieres alojar tu propia instancia con [Docker](getting-started.md#docker) | **hasta un 20 % de descuento** para nuevos clientes en su primer plan de 12 meses o más con el código `ZETQINFOOMAB` |
 
 ## Otros proyectos
 
