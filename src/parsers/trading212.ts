@@ -14,6 +14,9 @@
  * - Dividend (Ordinary) / Dividend (Dividend) / Dividend (Tax exempted) → cash transaction (dividend)
  * - Dividend (Dividend tax) → cash transaction (Withholding Tax); a positive
  *   one in a file that writes withholdings negative is a refund
+ * - Newer exports ("Time (UTC)" header) write a dividend's withholding in a
+ *   "Withholding tax" column on the dividend row, in the instrument's currency
+ *   → cash transaction (Withholding Tax) in that currency; Total is the gross
  * - Interest on cash / Lending interest → cash transaction (interest)
  * - Deposit / Withdrawal / Currency conversion / Card debit / Card credit /
  *   New card cost / Spending cashback → skipped
@@ -24,7 +27,7 @@
  * - No open positions in CSV — Modelo 720/D-6 cannot be generated from this alone.
  * - Exchange rate column is Trading 212's own rate, not ECB — the FIFO engine fetches ECB rates independently.
  * - Trading 212 charges no dealing commission, but the optional fee columns
- *   (Currency conversion fee, Stamp duty reserve tax, French transaction tax,
+ *   (Currency conversion fee, Stamp duty, Stamp duty reserve tax, French transaction tax,
  *   Finra fee) are read into the trade's taxes/commission (Art. 35.1.b / 35.2 LIRPF).
  */
 
@@ -86,15 +89,19 @@ interface Trading212Columns {
   id: number;
   /** Optional fee/tax columns, each with its own currency column. */
   fees: { amount: number; currency: number }[];
+  /** Newer exports write a dividend's withholding on its own row. */
+  withholding: number;
+  withholdingCurrency: number;
 }
 
 /** Trading 212 fee and transaction-tax columns (present only when the export has them). */
-const FEE_COLUMNS = ["currency conversion fee", "stamp duty reserve tax", "french transaction tax", "finra fee"];
+const FEE_COLUMNS = ["currency conversion fee", "stamp duty", "stamp duty reserve tax", "french transaction tax", "finra fee"];
 
 function resolveColumns(headers: string[]): Trading212Columns {
   return {
     action: findColumn(headers, ["action"]),
-    time: findColumn(headers, ["time"]),
+    // Newer exports name it "Time (UTC)"; older ones "Time".
+    time: findColumn(headers, ["time", "time (utc)"]),
     isin: findColumn(headers, ["isin"]),
     ticker: findColumn(headers, ["ticker"]),
     name: findColumn(headers, ["name"]),
@@ -109,6 +116,8 @@ function resolveColumns(headers: string[]): Trading212Columns {
       amount: findColumn(headers, [name]),
       currency: findColumn(headers, [`currency (${name})`]),
     })),
+    withholding: findColumn(headers, ["withholding tax"]),
+    withholdingCurrency: findColumn(headers, ["currency (withholding tax)"]),
   };
 }
 
@@ -337,6 +346,50 @@ function parseTrading212Csv(lines: string[]): Statement {
     // neither it is named, never dropped with no word (#467).
     const security = ticker || isin;
 
+    // Newer exports write a dividend's withholding in its own "Withholding
+    // tax" column, in the instrument's currency (USD, EUR, GBX), while Total
+    // is the gross in the account currency: 10 shares x 2.00 EUR = 20 EUR
+    // gross with 5.00 EUR withheld shows Total 17.00 GBP at 0.85, the gross.
+    // It is booked as a withholding row of the dividend's security and day,
+    // in its own currency (the engine pairs it across currencies, #96), so a
+    // dividend that is not booked takes it out and names it below. A positive
+    // cell is tax withheld, a negative one a refund. A cell that cannot be
+    // read, or with no currency, books nothing and is named: the dividend
+    // keeps no withholding, which can only raise the tax.
+    const bookColumnWithholding = (): void => {
+      if (cols.withholding < 0) return;
+      const cell = fields[cols.withholding];
+      if ((cell ?? "").trim() === "") return;
+      const whCurrencyCell = (fields[cols.withholdingCurrency] ?? "").trim();
+      if (quantityUnreadable(cell) || !whCurrencyCell) {
+        if (!quantityUnreadable(cell) && new Decimal(toFiniteDecimalString(cell ?? "0")).isZero()) return;
+        unreadableIncome.push({
+          type: `${action} — ${headers[cols.withholding] ?? "Withholding tax"}`, security: security || "—", currency: whCurrencyCell, date: tradeDate,
+          cells: [
+            unreadableCell(headers[cols.withholding] ?? "Withholding tax", cell),
+            ...(whCurrencyCell ? [] : [unreadableCell(headers[cols.withholdingCurrency] ?? "Currency (Withholding tax)", fields[cols.withholdingCurrency])]),
+          ],
+        });
+        return;
+      }
+      const { currency: whCurrency, divisor: whDivisor } = normalizeFractionalCurrency(whCurrencyCell);
+      const amountDec = new Decimal(toFiniteDecimalString(cell ?? "0")).div(whDivisor).neg();
+      if (amountDec.isZero()) return;
+      cashTransactions.push({
+        transactionID: `trading212-divtax-${uniqueId}`,
+        accountId: "",
+        symbol: security,
+        description: `Withholding tax - ${security}`,
+        isin,
+        currency: whCurrency,
+        dateTime: tradeDate,
+        settleDate: tradeDate,
+        amount: amountDec.toString(),
+        fxRateToBase: "1",
+        type: "Withholding Tax",
+      });
+    };
+
     // Withholding tax on dividend — must be checked before the generic dividend branch
     if (isDividendTaxAction(action)) {
       // A Total that cannot be read is no zero: in a file that writes
@@ -388,6 +441,7 @@ function parseTrading212Csv(lines: string[]): Statement {
       const totalUnreadable = quantityUnreadable(fields[cols.total]);
       if (totalUnreadable || (!cashCurrencyCell && !new Decimal(totalStr).isZero())) {
         const dividend = isDividendAction(action);
+        if (dividend) bookColumnWithholding();
         unreadableIncome.push({
           ...(dividend ? { held: { isin, symbol: security } } : {}),
           type: action, security: dividend ? security || "—" : "", currency: cashCurrencyCell ? cashCurrency : "", date: tradeDate,
@@ -404,6 +458,7 @@ function parseTrading212Csv(lines: string[]): Statement {
     if (isDividendAction(action)) {
       const amountDec = new Decimal(totalStr).abs().div(cashDivisor);
       if (amountDec.isZero()) continue;
+      bookColumnWithholding();
       if (!security) {
         unidentifiedCash.push({ text: `${action} ${amountDec.toString()} ${cashCurrency} ${tradeDate || "—"}`, date: tradeDate });
         continue;

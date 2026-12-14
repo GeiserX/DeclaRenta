@@ -325,6 +325,21 @@ describe("trading212Parser", () => {
       const buy = result.trades.find((t) => t.symbol === "AAPL" && t.buySell === "BUY");
       expect(buy!.tradeDate).toBe("20240115");
     });
+
+    // Newer exports name the column "Time (UTC)" and add a "+00:00" offset.
+    it("reads a 'Time (UTC)' column with an offset", () => {
+      const csv = [
+        "Action,Time (UTC),ISIN,Ticker,Name,Notes,ID,No. of shares,Price / share,Currency (Price / share),Exchange rate,Result,Currency (Result),Total,Currency (Total)",
+        "Market buy,2026-11-02 14:30:00+00:00,US0378331005,AAPL,Apple,,EOF1,0.5000000000,100.0000000000,USD,1.25000000,,,40.00,GBP",
+        "Interest on cash,2026-11-01 02:00:00+00:00,,,,Interest on cash,int1,,,,,,,1.00,GBP",
+      ].join("\n");
+      expect(trading212Parser.detect(csv)).toBe(true);
+      const result = trading212Parser.parse(csv);
+      expect(result.trades).toHaveLength(1);
+      expect(result.trades[0]!.tradeDate).toBe("20261102");
+      expect(result.trades[0]!.tradeTime).toBe("14:30:00");
+      expect(result.cashTransactions[0]!.dateTime).toBe("20261101");
+    });
   });
 
   // -------------------------------------------------------------------------
