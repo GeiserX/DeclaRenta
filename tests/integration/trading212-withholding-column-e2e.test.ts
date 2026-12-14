@@ -3,6 +3,7 @@ import { readFileSync } from "fs";
 import { trading212Parser } from "../../src/parsers/trading212.js";
 import { createEmptyStatement, finalizeMergedStatement, mergeStatement } from "../../src/parsers/merge.js";
 import { generateTaxReport } from "../../src/generators/report.js";
+import { FxFifoEngine } from "../../src/engine/fx-fifo.js";
 import type { Statement } from "../../src/types/broker.js";
 import type { EcbRateMap } from "../../src/types/ecb.js";
 
@@ -246,12 +247,18 @@ describe("Trading 212 'Withholding tax' column", () => {
     expect(zeroBad.parserMessages?.find((m) => m.id === "parser.cash_income_amount_unreadable")?.context?.rows).toContain('Withholding tax: "abc"');
   });
 
-  it("avoids double-counting in hybrid CSVs while handling multi-period transitional CSVs", () => {
-    // Same security + date has BOTH a separate Dividend (Dividend tax) row AND an inline Withholding tax cell.
+  it("avoids double-counting in hybrid CSVs while still grossing up and handling multi-period transitional CSVs", () => {
+    // Same security + date has BOTH a separate Dividend (Dividend tax) row AND a matching inline Withholding tax cell:
+    // gross-up still runs so Casilla 0029 receives gross income, while only one Withholding Tax row is booked.
     const separateTaxSameDay = `Dividend (Dividend tax),2026-07-24 14:00:00+00:00,${FR},RI,"Pernod Ricard",,,,,,,,,-5.00,"EUR",,,,,,,,,,`;
-    const hybrid = parse(frDiv("5.00", "EUR", "17.00"), separateTaxSameDay);
-    expect(dividends(hybrid).map((c) => [c.symbol, c.amount, c.currency])).toEqual([["RI", "17", "GBP"]]);
+    const hybrid = parse(frDiv("5.00", "EUR", "12.75"), separateTaxSameDay);
+    expect(dividends(hybrid).map((c) => [c.symbol, c.amount, c.currency])).toEqual([["RI", "20", "EUR"]]);
     expect(withholdings(hybrid).map((c) => [c.symbol, c.amount, c.currency])).toEqual([["RI", "-5", "EUR"]]);
+
+    // Same-currency EUR hybrid row (Total=15 EUR net, inline 5 EUR, separate -5 EUR): grossed up to 20 EUR, tax booked once.
+    const eurHybrid = parse(frDiv("5.00", "EUR", "15.00", { totalCcy: "EUR" }), separateTaxSameDay);
+    expect(dividends(eurHybrid).map((c) => [c.symbol, c.amount, c.currency])).toEqual([["RI", "20", "EUR"]]);
+    expect(withholdings(eurHybrid).map((c) => [c.symbol, c.amount, c.currency])).toEqual([["RI", "-5", "EUR"]]);
 
     // Multi-period transitional CSV: March uses separate Dividend (Dividend tax) row, July uses inline Withholding tax.
     const marchDiv = frDiv("", "", "17.00", { time: "2026-03-15 14:00:00+00:00" });
@@ -268,20 +275,55 @@ describe("Trading 212 'Withholding tax' column", () => {
     ]);
   });
 
-  it("matches a separate tax row to an inline dividend by ISIN or ticker, ignores zero separate rows, and skips zero-Total inline refunds it covers", () => {
+  it("matches duplicate separate tax rows one-to-one, skips unbookable separate rows, and keeps distinct same-day withholdings", () => {
     const day = "2026-07-24 14:00:00+00:00";
-    const sepRow = (isin: string, ticker: string, total: string) =>
-      `Dividend (Dividend tax),${day},${isin},${ticker},"Pernod Ricard",,,,,,,,,${total},"EUR",,,,,,,,,,`;
+    const sepRow = (isin: string, ticker: string, total: string, ccy = "EUR") =>
+      `Dividend (Dividend tax),${day},${isin},${ticker},"Pernod Ricard",,,,,,,,,${total},"${ccy}",,,,,,,,,,`;
     const book = (s: Statement) => [...dividends(s), ...withholdings(s)].map((c) => [c.type, c.amount, c.currency]);
-    const keptTotal = [["Dividends", "17", "GBP"], ["Withholding Tax", "-5", "EUR"]];
+    const grossedOnce = [["Dividends", "20", "EUR"], ["Withholding Tax", "-5", "EUR"]];
     // Separate row names only the ISIN; the dividend names ticker and ISIN.
-    expect(book(parse(frDiv("5.00", "EUR", "17.00"), sepRow(FR, "", "-5.00")))).toEqual(keptTotal);
+    expect(book(parse(frDiv("5.00", "EUR", "12.75"), sepRow(FR, "", "-5.00")))).toEqual(grossedOnce);
     // Separate row names ticker and ISIN; the dividend names only the ISIN.
-    expect(book(parse(frDiv("5.00", "EUR", "17.00", { ticker: "" }), sepRow(FR, "RI", "-5.00")))).toEqual(keptTotal);
-    // A zero separate row withholds nothing: the inline cell is grossed up.
-    expect(book(parse(frDiv(), sepRow(FR, "RI", "0.00")))).toEqual([["Dividends", "20", "EUR"], ["Withholding Tax", "-5", "EUR"]]);
-    // A zero-Total inline refund on a day with a separate tax row is not booked twice.
-    expect(withholdings(parse(frDiv("-1.00", "EUR", "0.00"), sepRow(FR, "RI", "1.00")))).toHaveLength(1);
+    expect(book(parse(frDiv("5.00", "EUR", "12.75", { ticker: "" }), sepRow(FR, "RI", "-5.00")))).toEqual(grossedOnce);
+    // A zero separate row withholds nothing: the inline cell is booked and grossed up.
+    expect(book(parse(frDiv(), sepRow(FR, "RI", "0.00")))).toEqual(grossedOnce);
+    // An unbookable separate tax row (missing Currency (Total)) warns and must not suppress valid inline withholding.
+    const unbookableSep = parse(frDiv("5.00", "EUR", "12.75"), sepRow(FR, "RI", "-5.00", ""));
+    expect(book(unbookableSep)).toEqual(grossedOnce);
+    expect(unbookableSep.parserMessages?.find((m) => m.id === "parser.cash_income_amount_unreadable")).toBeDefined();
+    // Distinct same-day dividends (3 EUR inline + -5 EUR separate) both keep their withholding (8 EUR total).
+    const distinctSameDay = parse(
+      frDiv("3.00", "EUR", "10.20", { price: "1.200000" }),
+      frDiv("", "", "15.00", { totalCcy: "EUR" }),
+      sepRow(FR, "RI", "-5.00"),
+    );
+    expect(withholdings(distinctSameDay).map((c) => [c.amount, c.currency])).toEqual([["-3", "EUR"], ["-5", "EUR"]]);
+    // A zero-Total inline refund on a day with a matching separate refund row in a signed file is not booked twice.
+    const priorNegTax = `Dividend (Dividend tax),2026-03-15 14:00:00+00:00,${FR},RI,"Pernod Ricard",,,,,,,,,-4.00,"EUR",,,,,,,,,,`;
+    const dupRefund = parse(priorNegTax, frDiv("-1.00", "EUR", "0.00"), sepRow(FR, "RI", "1.00"));
+    expect(withholdings(dupRefund).filter((c) => c.dateTime === "20260724")).toHaveLength(1);
+  });
+
+  it("flags EUR-credited cross-currency dividends as brokerConvertedToBase so fx-fifo creates no phantom FX lot", () => {
+    // EUR account receives 40 EUR for a USD dividend (10 shares x 4.50 USD net + 10 USD withheld = 55 USD gross).
+    const eurCreditedUsdDiv = `Dividend (Dividend),2026-11-30 15:00:00+00:00,${US},EQH,"Equitable",,,10,4.500000,USD,0.88888889,,,40.00,"EUR",10.00,USD,,,,,,,,`;
+    const eurStmt = parse(eurCreditedUsdDiv);
+    expect(dividends(eurStmt).map((c) => [c.amount, c.currency, c.brokerConvertedToBase])).toEqual([["55", "USD", true]]);
+    expect(withholdings(eurStmt).map((c) => [c.amount, c.currency, c.brokerConvertedToBase])).toEqual([["-10", "USD", true]]);
+    expect(FxFifoEngine.extractCashFxEvents(eurStmt.cashTransactions, rates())).toEqual([]);
+    const eurReport = report(eurStmt);
+    // 0029 = 55 USD x 0.90 = 49.50 EUR; 0588 taxPaid = 10 USD x 0.90 = 9.00 EUR.
+    expect(eurReport.dividends.grossIncome.toFixed(2)).toBe("49.50");
+    expect(eurReport.doubleTaxation.byCountry["US"]!.taxPaid.toFixed(2)).toBe("9.00");
+
+    // Genuine USD-credited USD dividend (Total in USD): not converted to EUR, so it opens a 45 USD FX lot.
+    const usdCreditedUsdDiv = `Dividend (Dividend),2026-11-30 15:00:00+00:00,${US},EQH,"Equitable",,,10,4.500000,USD,1.00000000,,,45.00,"USD",10.00,USD,,,,,,,,`;
+    const usdStmt = parse(usdCreditedUsdDiv);
+    expect(dividends(usdStmt).map((c) => [c.amount, c.currency, c.brokerConvertedToBase])).toEqual([["55", "USD", undefined]]);
+    const fxEvents = FxFifoEngine.extractCashFxEvents(usdStmt.cashTransactions, rates());
+    expect(fxEvents).toHaveLength(1);
+    expect(fxEvents[0]!.currency).toBe("USD");
+    expect(fxEvents[0]!.quantity.toFixed(2)).toBe("45.00");
   });
 
   it("names an unreadable inline withholding on a dividend with no ticker and no ISIN, and treats a zero cell with no currency as none", () => {

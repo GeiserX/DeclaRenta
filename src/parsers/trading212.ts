@@ -255,25 +255,43 @@ function parseTrading212Csv(lines: string[]): Statement {
   // withholding negative, so a positive one there is a refund or a reversal,
   // which the engine nets (#438). A file that writes every withholding
   // positive writes them as positive: each is a withholding (#467).
-  // Also index separate "Dividend (Dividend tax)" rows by security + date so a
-  // hybrid export carrying both a separate tax row and an inline "Withholding
-  // tax" cell for the same dividend never double-counts box 0588.
+  // Also index bookable separate "Dividend (Dividend tax)" rows so a hybrid
+  // export carrying both a separate tax row and an inline "Withholding tax"
+  // cell for the same dividend never double-counts box 0588.
   let withholdingsSigned = false;
-  const separateTaxKeys = new Set<string>();
+  const separateTaxEntries: {
+    security: string;
+    isin: string;
+    date: string;
+    signedAmount: Decimal;
+    currency: string;
+    consumed: boolean;
+  }[] = [];
   for (let i = 1; i < lines.length; i++) {
     const raw = lines[i]!.trim();
     if (!raw) continue;
     const f = parseCsvLine(raw, ",");
     if (!isDividendTaxAction((f[cols.action] ?? "").trim())) continue;
+    if (quantityUnreadable(f[cols.total])) continue;
     const totalVal = new Decimal(toFiniteDecimalString(f[cols.total] ?? "0"));
     if (totalVal.isNegative()) withholdingsSigned = true;
     if (totalVal.isZero()) continue;
-    const tDate = convertTrading212Date((f[cols.time] ?? "").trim());
+    const tCashCurrencyCell = (f[cols.totalCurrency] ?? "").trim();
+    if (!tCashCurrencyCell) continue;
     const tTicker = (f[cols.ticker] ?? "").trim();
     const tIsin = (f[cols.isin] ?? "").trim();
     const tSec = tTicker || tIsin;
-    if (tSec) separateTaxKeys.add(`${tSec}|${tDate}`);
-    if (tIsin && tIsin !== tSec) separateTaxKeys.add(`${tIsin}|${tDate}`);
+    if (!tSec) continue;
+    const { currency: tCurrency, divisor: tDivisor } = normalizeFractionalCurrency(tCashCurrencyCell);
+    const tDate = convertTrading212Date((f[cols.time] ?? "").trim());
+    separateTaxEntries.push({
+      security: tSec,
+      isin: tIsin,
+      date: tDate,
+      signedAmount: totalVal.div(tDivisor),
+      currency: tCurrency,
+      consumed: false,
+    });
   }
 
   for (let i = 1; i < lines.length; i++) {
@@ -410,9 +428,20 @@ function parseTrading212Csv(lines: string[]): Statement {
       const label = security ? `Withholding tax - ${security}` : "Withholding tax";
       return `${label} ${wh.amountDec.neg().toString()} ${wh.currency}`;
     };
-    const hasSeparateTax = (): boolean =>
-      separateTaxKeys.has(`${security}|${tradeDate}`) ||
-      (isin !== "" && separateTaxKeys.has(`${isin}|${tradeDate}`));
+    const consumeSeparateTax = (wh: { amountDec: Decimal; currency: string }): boolean => {
+      if (!security) return false;
+      const targetAmount = wh.amountDec.neg();
+      const match = separateTaxEntries.find((entry) => {
+        if (entry.consumed || entry.date !== tradeDate) return false;
+        const sameSec = entry.security === security || (isin !== "" && entry.isin === isin);
+        if (!sameSec || entry.currency !== wh.currency) return false;
+        const bookedAmount = withholdingsSigned ? entry.signedAmount : entry.signedAmount.abs().neg();
+        return bookedAmount.eq(targetAmount);
+      });
+      if (!match) return false;
+      match.consumed = true;
+      return true;
+    };
 
     // Withholding tax on dividend — must be checked before the generic dividend branch
     if (isDividendTaxAction(action)) {
@@ -483,10 +512,9 @@ function parseTrading212Csv(lines: string[]): Statement {
     if (isDividendAction(action)) {
       const totalNet = new Decimal(totalStr).abs().div(cashDivisor);
       const wh = readColumnWithholding();
-      const sepTax = hasSeparateTax();
 
       if (totalNet.isZero()) {
-        if (wh.kind === "none" || sepTax) continue;
+        if (wh.kind === "none") continue;
         if (wh.kind === "unreadable") {
           unreadableIncome.push({
             type: `${action} — ${headers[cols.withholding] ?? "Withholding tax"}`,
@@ -503,6 +531,7 @@ function parseTrading212Csv(lines: string[]): Statement {
             unidentifiedCash.push({ text: `${action} ${wh.amountDec.abs().toString()} ${wh.currency} ${tradeDate || "—"}` });
             continue;
           }
+          if (consumeSeparateTax(wh)) continue;
           cashTransactions.push({
             transactionID: `trading212-divtax-${uniqueId}`,
             accountId: "",
@@ -518,6 +547,7 @@ function parseTrading212Csv(lines: string[]): Statement {
           });
           continue;
         }
+        if (consumeSeparateTax(wh)) continue;
         // Positive Withholding tax on a zero-Total dividend row: do not book
         // an orphaned deduction that could attach to another dividend within
         // 7 days; report it so the user can review it.
@@ -535,7 +565,7 @@ function parseTrading212Csv(lines: string[]): Statement {
       }
 
       if (!security) {
-        if (wh.kind === "unreadable" && !sepTax) {
+        if (wh.kind === "unreadable") {
           unreadableIncome.push({
             type: `${action} — ${headers[cols.withholding] ?? "Withholding tax"}`,
             security: "—",
@@ -547,28 +577,30 @@ function parseTrading212Csv(lines: string[]): Statement {
         unidentifiedCash.push({
           text: `${action} ${totalNet.toString()} ${cashCurrency} ${tradeDate || "—"}`,
           date: tradeDate,
-          inlineTax: sepTax ? "" : formatInlineWithholding(wh),
+          inlineTax: formatInlineWithholding(wh),
         });
         continue;
       }
 
       let divAmount = totalNet;
       let divCurrency = cashCurrency;
+      let brokerConvertedToBase = false;
       let withholdingTx: CashTransaction | undefined;
 
-      if (!sepTax) {
-        if (wh.kind === "unreadable") {
-          unreadableIncome.push({
-            type: `${action} — ${headers[cols.withholding] ?? "Withholding tax"}`,
-            security,
-            currency: wh.currency,
-            date: tradeDate,
-            cells: wh.cells,
-          });
-        } else if (wh.kind === "ok") {
-          if (wh.amountDec.lt(0)) {
-            // Refund/credit: keep Total as-is (do not gross up) and book
-            // positive Withholding Tax reducing Casilla 0588.
+      if (wh.kind === "unreadable") {
+        unreadableIncome.push({
+          type: `${action} — ${headers[cols.withholding] ?? "Withholding tax"}`,
+          security,
+          currency: wh.currency,
+          date: tradeDate,
+          cells: wh.cells,
+        });
+      } else if (wh.kind === "ok") {
+        const alreadyBookedSeparately = consumeSeparateTax(wh);
+        if (wh.amountDec.lt(0)) {
+          // Refund/credit: keep Total as-is (do not gross up) and book
+          // positive Withholding Tax reducing Casilla 0588.
+          if (!alreadyBookedSeparately) {
             withholdingTx = {
               transactionID: `trading212-divtax-${uniqueId}`,
               accountId: "",
@@ -582,10 +614,13 @@ function parseTrading212Csv(lines: string[]): Statement {
               fxRateToBase: "1",
               type: "Withholding Tax",
             };
-          } else if (wh.currency === cashCurrency) {
-            // Case A: same currency — gross up Total directly.
-            divAmount = totalNet.plus(wh.amountDec);
-            divCurrency = cashCurrency;
+          }
+        } else if (wh.currency === cashCurrency) {
+          // Case A: same currency — gross up Total directly even when a
+          // duplicate separate tax row suppresses the inline tax transaction.
+          divAmount = totalNet.plus(wh.amountDec);
+          divCurrency = cashCurrency;
+          if (!alreadyBookedSeparately) {
             withholdingTx = {
               transactionID: `trading212-divtax-${uniqueId}`,
               accountId: "",
@@ -599,25 +634,30 @@ function parseTrading212Csv(lines: string[]): Statement {
               fxRateToBase: "1",
               type: "Withholding Tax",
             };
-          } else {
-            // Case B: cross-currency — Price / share is net in the instrument's
-            // currency, so gross up shares × Price / share + withholding in
-            // wh.currency. Both rows then share wh.currency (converted at the
-            // ECB rate on the payment date) and match even without an ISIN.
-            const sharesDec = new Decimal(sharesStr);
-            const pricePerShareDec = new Decimal(priceStr).div(priceDivisor);
-            const canGrossNative =
-              priceCurrencyCell !== "" &&
-              wh.currency === priceCurrency &&
-              !sharesUnreadable &&
-              !quantityUnreadable(fields[cols.pricePerShare]) &&
-              sharesDec.gt(0) &&
-              pricePerShareDec.gt(0);
+          }
+        } else {
+          // Case B: cross-currency — Price / share is net in the instrument's
+          // currency, so gross up shares × Price / share + withholding in
+          // wh.currency. Both rows then share wh.currency (converted at the
+          // ECB rate on the payment date) and match even without an ISIN.
+          // When Total was credited in EUR, flag brokerConvertedToBase so
+          // fx-fifo does not open a phantom foreign-currency lot.
+          const sharesDec = new Decimal(sharesStr);
+          const pricePerShareDec = new Decimal(priceStr).div(priceDivisor);
+          const canGrossNative =
+            priceCurrencyCell !== "" &&
+            wh.currency === priceCurrency &&
+            !sharesUnreadable &&
+            !quantityUnreadable(fields[cols.pricePerShare]) &&
+            sharesDec.gt(0) &&
+            pricePerShareDec.gt(0);
 
-            if (canGrossNative) {
-              const netNative = sharesDec.mul(pricePerShareDec);
-              divAmount = netNative.plus(wh.amountDec);
-              divCurrency = wh.currency;
+          if (canGrossNative) {
+            const netNative = sharesDec.mul(pricePerShareDec);
+            divAmount = netNative.plus(wh.amountDec);
+            divCurrency = wh.currency;
+            brokerConvertedToBase = cashCurrency === "EUR";
+            if (!alreadyBookedSeparately) {
               withholdingTx = {
                 transactionID: `trading212-divtax-${uniqueId}`,
                 accountId: "",
@@ -630,33 +670,34 @@ function parseTrading212Csv(lines: string[]): Statement {
                 amount: wh.amountDec.neg().toString(),
                 fxRateToBase: "1",
                 type: "Withholding Tax",
+                ...(brokerConvertedToBase ? { brokerConvertedToBase: true } : {}),
               };
-            } else {
-              // Case C: cannot compute native net in wh.currency — do not book
-              // an un-grossed withholding (would double-deduct foreign tax).
-              const missingCells: string[] = [
-                unreadableCell(headers[cols.withholding] ?? "Withholding tax", fields[cols.withholding]),
-              ];
-              if (!priceCurrencyCell || wh.currency !== priceCurrency) {
-                missingCells.push(
-                  unreadableCell(headers[cols.withholdingCurrency] ?? "Currency (Withholding tax)", fields[cols.withholdingCurrency]),
-                  unreadableCell(headers[cols.priceCurrency] ?? "Currency (Price / share)", fields[cols.priceCurrency]),
-                );
-              }
-              if (sharesUnreadable || !sharesDec.gt(0)) {
-                missingCells.push(unreadableCell(headers[cols.shares] ?? "No. of shares", fields[cols.shares]));
-              }
-              if (quantityUnreadable(fields[cols.pricePerShare]) || !pricePerShareDec.gt(0)) {
-                missingCells.push(unreadableCell(headers[cols.pricePerShare] ?? "Price / share", fields[cols.pricePerShare]));
-              }
-              unreadableIncome.push({
-                type: `${action} — ${headers[cols.withholding] ?? "Withholding tax"}`,
-                security,
-                currency: wh.currency,
-                date: tradeDate,
-                cells: missingCells,
-              });
             }
+          } else {
+            // Case C: cannot compute native net in wh.currency — do not book
+            // an un-grossed withholding (would double-deduct foreign tax).
+            const missingCells: string[] = [
+              unreadableCell(headers[cols.withholding] ?? "Withholding tax", fields[cols.withholding]),
+            ];
+            if (!priceCurrencyCell || wh.currency !== priceCurrency) {
+              missingCells.push(
+                unreadableCell(headers[cols.withholdingCurrency] ?? "Currency (Withholding tax)", fields[cols.withholdingCurrency]),
+                unreadableCell(headers[cols.priceCurrency] ?? "Currency (Price / share)", fields[cols.priceCurrency]),
+              );
+            }
+            if (sharesUnreadable || !sharesDec.gt(0)) {
+              missingCells.push(unreadableCell(headers[cols.shares] ?? "No. of shares", fields[cols.shares]));
+            }
+            if (quantityUnreadable(fields[cols.pricePerShare]) || !pricePerShareDec.gt(0)) {
+              missingCells.push(unreadableCell(headers[cols.pricePerShare] ?? "Price / share", fields[cols.pricePerShare]));
+            }
+            unreadableIncome.push({
+              type: `${action} — ${headers[cols.withholding] ?? "Withholding tax"}`,
+              security,
+              currency: wh.currency,
+              date: tradeDate,
+              cells: missingCells,
+            });
           }
         }
       }
@@ -673,6 +714,7 @@ function parseTrading212Csv(lines: string[]): Statement {
         amount: divAmount.toString(),
         fxRateToBase: "1",
         type: "Dividends",
+        ...(brokerConvertedToBase ? { brokerConvertedToBase: true } : {}),
       };
       cashTransactions.push(divTx);
       if (withholdingTx) {
