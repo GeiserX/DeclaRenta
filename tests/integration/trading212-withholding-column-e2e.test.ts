@@ -110,6 +110,8 @@ describe("Trading 212 'Withholding tax' column", () => {
     const cases = [
       // Missing shares
       { row: frDiv("5.00", "EUR", "12.75", { shares: "" }), expectedCell: 'No. of shares: ""' },
+      // Zero shares
+      { row: frDiv("5.00", "EUR", "12.75", { shares: "0" }), expectedCell: 'No. of shares: "0"' },
       // Zero price
       { row: frDiv("5.00", "EUR", "12.75", { price: "0" }), expectedCell: 'Price / share: "0"' },
       // Mismatched withholding vs price currency
@@ -264,6 +266,36 @@ describe("Trading 212 'Withholding tax' column", () => {
       ["20260315", "-4", "EUR"],
       ["20260724", "-5", "EUR"],
     ]);
+  });
+
+  it("matches a separate tax row to an inline dividend by ISIN or ticker, ignores zero separate rows, and skips zero-Total inline refunds it covers", () => {
+    const day = "2026-07-24 14:00:00+00:00";
+    const sepRow = (isin: string, ticker: string, total: string) =>
+      `Dividend (Dividend tax),${day},${isin},${ticker},"Pernod Ricard",,,,,,,,,${total},"EUR",,,,,,,,,,`;
+    const book = (s: Statement) => [...dividends(s), ...withholdings(s)].map((c) => [c.type, c.amount, c.currency]);
+    const keptTotal = [["Dividends", "17", "GBP"], ["Withholding Tax", "-5", "EUR"]];
+    // Separate row names only the ISIN; the dividend names ticker and ISIN.
+    expect(book(parse(frDiv("5.00", "EUR", "17.00"), sepRow(FR, "", "-5.00")))).toEqual(keptTotal);
+    // Separate row names ticker and ISIN; the dividend names only the ISIN.
+    expect(book(parse(frDiv("5.00", "EUR", "17.00", { ticker: "" }), sepRow(FR, "RI", "-5.00")))).toEqual(keptTotal);
+    // A zero separate row withholds nothing: the inline cell is grossed up.
+    expect(book(parse(frDiv(), sepRow(FR, "RI", "0.00")))).toEqual([["Dividends", "20", "EUR"], ["Withholding Tax", "-5", "EUR"]]);
+    // A zero-Total inline refund on a day with a separate tax row is not booked twice.
+    expect(withholdings(parse(frDiv("-1.00", "EUR", "0.00"), sepRow(FR, "RI", "1.00")))).toHaveLength(1);
+  });
+
+  it("names an unreadable inline withholding on a dividend with no ticker and no ISIN, and treats a zero cell with no currency as none", () => {
+    const anon = parse(frDiv("abc", "EUR", "12.75", { isin: "", ticker: "" }));
+    expect(anon.cashTransactions).toEqual([]);
+    expect(anon.parserMessages?.find((m) => m.id === "parser.cash_income_amount_unreadable")?.context?.rows).toContain('Withholding tax: "abc"');
+    const zeroNoCcy = parse(frDiv("0.00", ""));
+    expect(withholdings(zeroNoCcy)).toEqual([]);
+    expect(dividends(zeroNoCcy).map((c) => [c.amount, c.currency])).toEqual([["12.75", "GBP"]]);
+    expect(zeroNoCcy.parserMessages?.find((m) => m.id === "parser.cash_income_amount_unreadable")).toBeUndefined();
+    // A refund with no currency is named, never booked in a blank currency.
+    const refundNoCcy = parse(frDiv("-1.00", ""));
+    expect(withholdings(refundNoCcy)).toEqual([]);
+    expect(refundNoCcy.parserMessages?.find((m) => m.id === "parser.cash_income_amount_unreadable")?.context?.rows).toContain('Currency (Withholding tax): ""');
   });
 
   it("remains retrocompatible with all legacy Trading 212 fixtures", () => {
