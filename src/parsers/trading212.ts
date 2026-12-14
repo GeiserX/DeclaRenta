@@ -14,6 +14,12 @@
  * - Dividend (Ordinary) / Dividend (Dividend) / Dividend (Tax exempted) → cash transaction (dividend)
  * - Dividend (Dividend tax) → cash transaction (Withholding Tax); a positive
  *   one in a file that writes withholdings negative is a refund
+ * - Newer exports ("Time (UTC)" header) write a dividend's withholding in a
+ *   "Withholding tax" column on the dividend row, in the instrument's currency,
+ *   while both "Price / share" and "Total" are NET of that withholding →
+ *   grossed up to Casilla 0029 (same-currency Total + withholding, or native
+ *   shares × Price/share + withholding) plus a Withholding Tax transaction in
+ *   the withholding's currency for Casilla 0588
  * - Interest on cash / Lending interest → cash transaction (interest)
  * - Deposit / Withdrawal / Currency conversion / Card debit / Card credit /
  *   New card cost / Spending cashback → skipped
@@ -24,7 +30,7 @@
  * - No open positions in CSV — Modelo 720/D-6 cannot be generated from this alone.
  * - Exchange rate column is Trading 212's own rate, not ECB — the FIFO engine fetches ECB rates independently.
  * - Trading 212 charges no dealing commission, but the optional fee columns
- *   (Currency conversion fee, Stamp duty reserve tax, French transaction tax,
+ *   (Currency conversion fee, Stamp duty, Stamp duty reserve tax, French transaction tax,
  *   Finra fee) are read into the trade's taxes/commission (Art. 35.1.b / 35.2 LIRPF).
  */
 
@@ -86,15 +92,19 @@ interface Trading212Columns {
   id: number;
   /** Optional fee/tax columns, each with its own currency column. */
   fees: { amount: number; currency: number }[];
+  /** Newer exports write a dividend's withholding on its own row. */
+  withholding: number;
+  withholdingCurrency: number;
 }
 
 /** Trading 212 fee and transaction-tax columns (present only when the export has them). */
-const FEE_COLUMNS = ["currency conversion fee", "stamp duty reserve tax", "french transaction tax", "finra fee"];
+const FEE_COLUMNS = ["currency conversion fee", "stamp duty", "stamp duty reserve tax", "french transaction tax", "finra fee"];
 
 function resolveColumns(headers: string[]): Trading212Columns {
   return {
     action: findColumn(headers, ["action"]),
-    time: findColumn(headers, ["time"]),
+    // Newer exports name it "Time (UTC)"; older ones "Time".
+    time: findColumn(headers, ["time", "time (utc)"]),
     isin: findColumn(headers, ["isin"]),
     ticker: findColumn(headers, ["ticker"]),
     name: findColumn(headers, ["name"]),
@@ -109,6 +119,8 @@ function resolveColumns(headers: string[]): Trading212Columns {
       amount: findColumn(headers, [name]),
       currency: findColumn(headers, [`currency (${name})`]),
     })),
+    withholding: findColumn(headers, ["withholding tax"]),
+    withholdingCurrency: findColumn(headers, ["currency (withholding tax)"]),
   };
 }
 
@@ -181,6 +193,12 @@ function isSkippedAction(action: string): boolean {
 /** A cash row's security: its ISIN (may be ""), and its ticker or else its ISIN. */
 type Held = Pick<CashTransaction, "isin" | "symbol">;
 
+/** Parsed "Withholding tax" cell from a newer Trading 212 dividend row. */
+type ColumnWithholding =
+  | { kind: "none" }
+  | { kind: "unreadable"; cells: string[]; currency: string }
+  | { kind: "ok"; amountDec: Decimal; currency: string };
+
 /**
  * Whether two rows name one security. The engine pairs a withholding with a
  * dividend by ISIN, but a row may write only the ticker or only the ISIN, so
@@ -216,12 +234,17 @@ function parseTrading212Csv(lines: string[]): Statement {
   // neither a per-share price nor usable trade money, so the row is unresolvable.
   let unresolvedPriceSkipped = 0;
   // Dividend and withholding rows with no ticker and no ISIN (#467). A
-  // dividend's `date` finds its withholdings below.
-  const unidentifiedCash: { text: string; date?: string }[] = [];
+  // dividend's `date` finds its separate-row withholdings below; `inlineTax`
+  // carries any withholding from the same row's "Withholding tax" column.
+  const unidentifiedCash: { text: string; date?: string; inlineTax?: string }[] = [];
   // Dividend, interest and withholding rows whose Total or currency cannot
   // be read (#467). A dividend's `held` (its ISIN, and its ticker or else its
-  // ISIN) finds its withholdings below.
-  const unreadableIncome: { held?: Held; type: string; security: string; currency: string; date: string; cells: string[] }[] = [];
+  // ISIN) finds its separate-row withholdings below; `inlineTax` carries any
+  // withholding from the same row's "Withholding tax" column.
+  const unreadableIncome: { held?: Held; type: string; security: string; currency: string; date: string; cells: string[]; inlineTax?: string }[] = [];
+  // Inline withholdings belonging to undated dividends, kept off
+  // cashTransactions so dropUndatedCash names them on the dividend row.
+  const inlineUndatedTax = new Map<CashTransaction, string>();
   // Money rows of an action no branch knows, which move no shares (#467).
   const notBookedCash: string[] = [];
   const currencyCells = (fields: string[]): string[] => [
@@ -232,10 +255,44 @@ function parseTrading212Csv(lines: string[]): Statement {
   // withholding negative, so a positive one there is a refund or a reversal,
   // which the engine nets (#438). A file that writes every withholding
   // positive writes them as positive: each is a withholding (#467).
-  const withholdingsSigned = lines.slice(1).some((l) => {
-    const f = parseCsvLine(l.trim(), ",");
-    return isDividendTaxAction((f[cols.action] ?? "").trim()) && new Decimal(toFiniteDecimalString(f[cols.total] ?? "0")).isNegative();
-  });
+  // Also index bookable separate "Dividend (Dividend tax)" rows so a hybrid
+  // export carrying both a separate tax row and an inline "Withholding tax"
+  // cell for the same dividend never double-counts box 0588.
+  let withholdingsSigned = false;
+  const separateTaxEntries: {
+    security: string;
+    isin: string;
+    date: string;
+    signedAmount: Decimal;
+    currency: string;
+    consumed: boolean;
+  }[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const raw = lines[i]!.trim();
+    if (!raw) continue;
+    const f = parseCsvLine(raw, ",");
+    if (!isDividendTaxAction((f[cols.action] ?? "").trim())) continue;
+    if (quantityUnreadable(f[cols.total])) continue;
+    const totalVal = new Decimal(toFiniteDecimalString(f[cols.total] ?? "0"));
+    if (totalVal.isNegative()) withholdingsSigned = true;
+    if (totalVal.isZero()) continue;
+    const tCashCurrencyCell = (f[cols.totalCurrency] ?? "").trim();
+    if (!tCashCurrencyCell) continue;
+    const tTicker = (f[cols.ticker] ?? "").trim();
+    const tIsin = (f[cols.isin] ?? "").trim();
+    const tSec = tTicker || tIsin;
+    if (!tSec) continue;
+    const { currency: tCurrency, divisor: tDivisor } = normalizeFractionalCurrency(tCashCurrencyCell);
+    const tDate = convertTrading212Date((f[cols.time] ?? "").trim());
+    separateTaxEntries.push({
+      security: tSec,
+      isin: tIsin,
+      date: tDate,
+      signedAmount: totalVal.div(tDivisor),
+      currency: tCurrency,
+      consumed: false,
+    });
+  }
 
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i]!.trim();
@@ -337,6 +394,55 @@ function parseTrading212Csv(lines: string[]): Statement {
     // neither it is named, never dropped with no word (#467).
     const security = ticker || isin;
 
+    // Newer exports write a dividend's withholding in its own "Withholding
+    // tax" column, in the instrument's currency (USD, EUR, GBX), while BOTH
+    // "Price / share" and "Total" are NET of that withholding. Positive
+    // amountDec is tax withheld; negative amountDec is a refund/credit. Pure
+    // reader: never mutates cashTransactions before the dividend is accepted.
+    const readColumnWithholding = (): ColumnWithholding => {
+      if (cols.withholding < 0) return { kind: "none" };
+      const whCell = fields[cols.withholding];
+      if ((whCell ?? "").trim() === "") return { kind: "none" };
+      const whCurrencyCell = (fields[cols.withholdingCurrency] ?? "").trim();
+      const whUnreadable = quantityUnreadable(whCell);
+      if (!whUnreadable && new Decimal(toFiniteDecimalString(whCell ?? "0")).isZero()) {
+        return { kind: "none" };
+      }
+      if (whUnreadable || !whCurrencyCell) {
+        return {
+          kind: "unreadable",
+          currency: whCurrencyCell,
+          cells: [
+            unreadableCell(headers[cols.withholding] ?? "Withholding tax", whCell),
+            ...(whCurrencyCell ? [] : [unreadableCell(headers[cols.withholdingCurrency] ?? "Currency (Withholding tax)", fields[cols.withholdingCurrency])]),
+          ],
+        };
+      }
+      const { currency: whCurrency, divisor: whDivisor } = normalizeFractionalCurrency(whCurrencyCell);
+      const amountDec = new Decimal(toFiniteDecimalString(whCell ?? "0")).div(whDivisor);
+      if (amountDec.isZero()) return { kind: "none" };
+      return { kind: "ok", amountDec, currency: whCurrency };
+    };
+    const formatInlineWithholding = (wh: ColumnWithholding): string => {
+      if (wh.kind !== "ok") return "";
+      const label = security ? `Withholding tax - ${security}` : "Withholding tax";
+      return `${label} ${wh.amountDec.neg().toString()} ${wh.currency}`;
+    };
+    const consumeSeparateTax = (wh: { amountDec: Decimal; currency: string }): boolean => {
+      if (!security) return false;
+      const targetAmount = wh.amountDec.neg();
+      const match = separateTaxEntries.find((entry) => {
+        if (entry.consumed || entry.date !== tradeDate) return false;
+        const sameSec = entry.security === security || (isin !== "" && entry.isin === isin);
+        if (!sameSec || entry.currency !== wh.currency) return false;
+        const bookedAmount = withholdingsSigned ? entry.signedAmount : entry.signedAmount.abs().neg();
+        return bookedAmount.eq(targetAmount);
+      });
+      if (!match) return false;
+      match.consumed = true;
+      return true;
+    };
+
     // Withholding tax on dividend — must be checked before the generic dividend branch
     if (isDividendTaxAction(action)) {
       // A Total that cannot be read is no zero: in a file that writes
@@ -388,12 +494,14 @@ function parseTrading212Csv(lines: string[]): Statement {
       const totalUnreadable = quantityUnreadable(fields[cols.total]);
       if (totalUnreadable || (!cashCurrencyCell && !new Decimal(totalStr).isZero())) {
         const dividend = isDividendAction(action);
+        const wh: ColumnWithholding = dividend ? readColumnWithholding() : { kind: "none" };
         unreadableIncome.push({
-          ...(dividend ? { held: { isin, symbol: security } } : {}),
+          ...(dividend ? { held: { isin, symbol: security }, inlineTax: formatInlineWithholding(wh) } : {}),
           type: action, security: dividend ? security || "—" : "", currency: cashCurrencyCell ? cashCurrency : "", date: tradeDate,
           cells: [
             ...(totalUnreadable ? [unreadableCell(headers[cols.total] ?? "Total", fields[cols.total])] : []),
             ...(cashCurrencyCell ? [] : currencyCells(fields)),
+            ...(wh.kind === "unreadable" ? wh.cells : []),
           ],
         });
         continue;
@@ -402,26 +510,220 @@ function parseTrading212Csv(lines: string[]): Statement {
 
     // Dividends
     if (isDividendAction(action)) {
-      const amountDec = new Decimal(totalStr).abs().div(cashDivisor);
-      if (amountDec.isZero()) continue;
-      if (!security) {
-        unidentifiedCash.push({ text: `${action} ${amountDec.toString()} ${cashCurrency} ${tradeDate || "—"}`, date: tradeDate });
+      const totalNet = new Decimal(totalStr).abs().div(cashDivisor);
+      const wh = readColumnWithholding();
+
+      if (totalNet.isZero()) {
+        if (wh.kind === "none") continue;
+        if (wh.kind === "unreadable") {
+          unreadableIncome.push({
+            type: `${action} — ${headers[cols.withholding] ?? "Withholding tax"}`,
+            security: security || "—",
+            currency: wh.currency,
+            date: tradeDate,
+            cells: wh.cells,
+          });
+          continue;
+        }
+        if (wh.amountDec.lt(0)) {
+          // Negative Withholding tax on a zero-Total dividend row is a refund.
+          if (!security) {
+            unidentifiedCash.push({ text: `${action} ${wh.amountDec.abs().toString()} ${wh.currency} ${tradeDate || "—"}` });
+            continue;
+          }
+          if (consumeSeparateTax(wh)) continue;
+          cashTransactions.push({
+            transactionID: `trading212-divtax-${uniqueId}`,
+            accountId: "",
+            symbol: security,
+            description: `Withholding tax - ${security}`,
+            isin,
+            currency: wh.currency,
+            dateTime: tradeDate,
+            settleDate: tradeDate,
+            amount: wh.amountDec.abs().toString(),
+            fxRateToBase: "1",
+            type: "Withholding Tax",
+          });
+          continue;
+        }
+        if (consumeSeparateTax(wh)) continue;
+        // Positive Withholding tax on a zero-Total dividend row: do not book
+        // an orphaned deduction that could attach to another dividend within
+        // 7 days; report it so the user can review it.
+        unreadableIncome.push({
+          type: `${action} — ${headers[cols.withholding] ?? "Withholding tax"}`,
+          security: security || "—",
+          currency: wh.currency,
+          date: tradeDate,
+          cells: [
+            unreadableCell(headers[cols.total] ?? "Total", fields[cols.total]),
+            unreadableCell(headers[cols.withholding] ?? "Withholding tax", fields[cols.withholding]),
+          ],
+        });
         continue;
       }
 
-      cashTransactions.push({
+      if (!security) {
+        if (wh.kind === "unreadable") {
+          unreadableIncome.push({
+            type: `${action} — ${headers[cols.withholding] ?? "Withholding tax"}`,
+            security: "—",
+            currency: wh.currency,
+            date: tradeDate,
+            cells: wh.cells,
+          });
+        }
+        unidentifiedCash.push({
+          text: `${action} ${totalNet.toString()} ${cashCurrency} ${tradeDate || "—"}`,
+          date: tradeDate,
+          inlineTax: formatInlineWithholding(wh),
+        });
+        continue;
+      }
+
+      let divAmount = totalNet;
+      let divCurrency = cashCurrency;
+      let brokerConvertedToBase = false;
+      let withholdingTx: CashTransaction | undefined;
+
+      if (wh.kind === "unreadable") {
+        unreadableIncome.push({
+          type: `${action} — ${headers[cols.withholding] ?? "Withholding tax"}`,
+          security,
+          currency: wh.currency,
+          date: tradeDate,
+          cells: wh.cells,
+        });
+      } else if (wh.kind === "ok") {
+        const alreadyBookedSeparately = consumeSeparateTax(wh);
+        if (wh.amountDec.lt(0)) {
+          // Refund/credit: keep Total as-is (do not gross up) and book
+          // positive Withholding Tax reducing Casilla 0588.
+          if (!alreadyBookedSeparately) {
+            withholdingTx = {
+              transactionID: `trading212-divtax-${uniqueId}`,
+              accountId: "",
+              symbol: security,
+              description: `Withholding tax - ${security}`,
+              isin,
+              currency: wh.currency,
+              dateTime: tradeDate,
+              settleDate: tradeDate,
+              amount: wh.amountDec.abs().toString(),
+              fxRateToBase: "1",
+              type: "Withholding Tax",
+            };
+          }
+        } else if (wh.currency === cashCurrency) {
+          // Case A: same currency — gross up Total directly even when a
+          // duplicate separate tax row suppresses the inline tax transaction.
+          divAmount = totalNet.plus(wh.amountDec);
+          divCurrency = cashCurrency;
+          if (!alreadyBookedSeparately) {
+            withholdingTx = {
+              transactionID: `trading212-divtax-${uniqueId}`,
+              accountId: "",
+              symbol: security,
+              description: `Withholding tax - ${security}`,
+              isin,
+              currency: wh.currency,
+              dateTime: tradeDate,
+              settleDate: tradeDate,
+              amount: wh.amountDec.neg().toString(),
+              fxRateToBase: "1",
+              type: "Withholding Tax",
+            };
+          }
+        } else {
+          // Case B: cross-currency — Price / share is net in the instrument's
+          // currency, so gross up shares × Price / share + withholding in
+          // wh.currency. Both rows then share wh.currency (converted at the
+          // ECB rate on the payment date) and match even without an ISIN.
+          // When Total was credited in EUR, flag brokerConvertedToBase so
+          // fx-fifo does not open a phantom foreign-currency lot.
+          const sharesDec = new Decimal(sharesStr);
+          const pricePerShareDec = new Decimal(priceStr).div(priceDivisor);
+          const canGrossNative =
+            priceCurrencyCell !== "" &&
+            wh.currency === priceCurrency &&
+            !sharesUnreadable &&
+            !quantityUnreadable(fields[cols.pricePerShare]) &&
+            sharesDec.gt(0) &&
+            pricePerShareDec.gt(0);
+
+          if (canGrossNative) {
+            const netNative = sharesDec.mul(pricePerShareDec);
+            divAmount = netNative.plus(wh.amountDec);
+            divCurrency = wh.currency;
+            brokerConvertedToBase = cashCurrency === "EUR";
+            if (!alreadyBookedSeparately) {
+              withholdingTx = {
+                transactionID: `trading212-divtax-${uniqueId}`,
+                accountId: "",
+                symbol: security,
+                description: `Withholding tax - ${security}`,
+                isin,
+                currency: wh.currency,
+                dateTime: tradeDate,
+                settleDate: tradeDate,
+                amount: wh.amountDec.neg().toString(),
+                fxRateToBase: "1",
+                type: "Withholding Tax",
+                ...(brokerConvertedToBase ? { brokerConvertedToBase: true } : {}),
+              };
+            }
+          } else {
+            // Case C: cannot compute native net in wh.currency — do not book
+            // an un-grossed withholding (would double-deduct foreign tax).
+            const missingCells: string[] = [
+              unreadableCell(headers[cols.withholding] ?? "Withholding tax", fields[cols.withholding]),
+            ];
+            if (!priceCurrencyCell || wh.currency !== priceCurrency) {
+              missingCells.push(
+                unreadableCell(headers[cols.withholdingCurrency] ?? "Currency (Withholding tax)", fields[cols.withholdingCurrency]),
+                unreadableCell(headers[cols.priceCurrency] ?? "Currency (Price / share)", fields[cols.priceCurrency]),
+              );
+            }
+            if (sharesUnreadable || !sharesDec.gt(0)) {
+              missingCells.push(unreadableCell(headers[cols.shares] ?? "No. of shares", fields[cols.shares]));
+            }
+            if (quantityUnreadable(fields[cols.pricePerShare]) || !pricePerShareDec.gt(0)) {
+              missingCells.push(unreadableCell(headers[cols.pricePerShare] ?? "Price / share", fields[cols.pricePerShare]));
+            }
+            unreadableIncome.push({
+              type: `${action} — ${headers[cols.withholding] ?? "Withholding tax"}`,
+              security,
+              currency: wh.currency,
+              date: tradeDate,
+              cells: missingCells,
+            });
+          }
+        }
+      }
+
+      const divTx: CashTransaction = {
         transactionID: `trading212-div-${uniqueId}`,
         accountId: "",
         symbol: security,
         description: `Dividend - ${security}`,
         isin,
-        currency: cashCurrency,
+        currency: divCurrency,
         dateTime: tradeDate,
         settleDate: tradeDate,
-        amount: amountDec.toString(),
+        amount: divAmount.toString(),
         fxRateToBase: "1",
         type: "Dividends",
-      });
+        ...(brokerConvertedToBase ? { brokerConvertedToBase: true } : {}),
+      };
+      cashTransactions.push(divTx);
+      if (withholdingTx) {
+        if (isReadableDay(tradeDate)) {
+          cashTransactions.push(withholdingTx);
+        } else {
+          inlineUndatedTax.set(divTx, `${withholdingTx.description} ${withholdingTx.amount} ${withholdingTx.currency}`);
+        }
+      }
       continue;
     }
 
@@ -627,7 +929,11 @@ function parseTrading212Csv(lines: string[]): Statement {
   const takeWithholdings = (held: Held, date: string): string => {
     const named = held.isin !== "" || held.symbol !== "";
     const dated = isReadableDay(date);
-    const withheld = cashTransactions.filter((c) => c.type === "Withholding Tax" && (named && dated
+    // Only sweep separate "Dividend (Dividend tax)" rows (trading212-tax-*);
+    // inline column withholdings (trading212-divtax-*) belong to their own
+    // dividend row and are never stripped when a sibling same-day dividend is
+    // rejected.
+    const withheld = cashTransactions.filter((c) => c.type === "Withholding Tax" && c.transactionID.startsWith("trading212-tax-") && (named && dated
       ? c.dateTime === date && sameSecurity(held, c)
       : (dated ? c.dateTime === date : isReadableDay(c.dateTime)) && (!named || sameSecurity(held, c))
         && new Decimal(c.amount).isNegative() && !claimed(c)));
@@ -635,16 +941,16 @@ function parseTrading212Csv(lines: string[]): Statement {
     return withheld.map((w) => `${w.description} ${w.amount} ${w.currency}`).join(", ");
   };
   const unreadableRows = unreadableIncome.map((row) => cashIncomeRowText(row.type, row.security, row.currency, row.date, row.cells,
-    row.held === undefined ? "" : takeWithholdings(row.held, row.date)));
+    [row.inlineTax, row.held === undefined ? "" : takeWithholdings(row.held, row.date)].filter(Boolean).join(", ")));
   const unidentifiedRows = unidentifiedCash.map((row) => {
-    const tax = row.date === undefined ? "" : takeWithholdings({ isin: "", symbol: "" }, row.date);
+    const tax = [row.inlineTax, row.date === undefined ? "" : takeWithholdings({ isin: "", symbol: "" }, row.date)].filter(Boolean).join(", ");
     return `${row.text}${tax ? ` (${tax})` : ""}`;
   });
   // A dividend whose Time cannot be read is taken out by dropUndatedCash,
   // and its withholdings with it.
   const undatedTax = new Map<CashTransaction, string>();
   for (const c of cashTransactions.filter((d) => d.type === "Dividends" && !isReadableDay(d.dateTime))) {
-    const tax = takeWithholdings(c, c.dateTime);
+    const tax = [inlineUndatedTax.get(c), takeWithholdings(c, c.dateTime)].filter(Boolean).join(", ");
     if (tax) undatedTax.set(c, tax);
   }
 
