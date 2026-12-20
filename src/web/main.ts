@@ -1398,7 +1398,7 @@ function renderResults(report: TaxSummary, labelled: ReadonlySet<SavedPanel> = n
   // «Guardado» (#472), when the run shows the year this panel shows. A Clear
   // reruns without it. Either one stored what the
   // panel shows, so the panel holds nothing unsaved any more.
-  const rerunAfter = (panel: SavedPanel, el: HTMLElement) => (action: "save" | "clear") => {
+  const rerunAfter = (panel: SavedPanel, el: HTMLElement) => (action: "save" | "clear" | "refresh") => {
     panelUnsaved.delete(el);
     if (action === "save") savedPanels.set(panel, report.year);
     void processFiles();

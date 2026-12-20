@@ -5,7 +5,7 @@
  * so the panels show one price per day, never let a stale NANO row overwrite
  * an XNO price, and keep every saved lot with its own currency.
  */
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   bindManualOpeningLotsPanel,
   bindManualRatesPanel,
@@ -14,6 +14,7 @@ import {
   renderManualOpeningLotsPanel,
   renderManualRatesPanel,
   saveManualRates,
+  setManualRate,
   readOpeningLotsDraft,
   applyOpeningLotsDraft,
 } from "../../src/web/manual-rates.js";
@@ -38,6 +39,27 @@ function mount(html: string): HTMLElement {
   return container;
 }
 
+/** In-memory storage, as panel-saved-label.test.ts uses: Node 25+ has its own `localStorage` global. */
+function memoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, val: string) => {
+      store.set(key, val);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+    clear: () => {
+      store.clear();
+    },
+    get length() {
+      return store.size;
+    },
+    key: (i: number) => [...store.keys()][i] ?? null,
+  };
+}
+
 function ratesPanel(unresolved: UnresolvedValuation[]): { container: HTMLElement; saves: string[] } {
   const container = mount(renderManualRatesPanel(unresolved));
   const saves: string[] = [];
@@ -53,7 +75,7 @@ const save = (c: HTMLElement, id: string): void => {
 };
 
 beforeEach(() => {
-  localStorage.clear();
+  vi.stubGlobal("localStorage", memoryStorage());
 });
 
 describe("prefill of an unresolved row", () => {
@@ -88,18 +110,85 @@ describe("prefill of an unresolved row", () => {
 describe("saveManualRates with NANO and XNO", () => {
   it("saving XNO removes the NANO price of that day", () => {
     storeRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }, { currency: "NANO", date: "2025-06-11", eurPerUnit: "5" }]);
-    expect(saveManualRates([{ currency: "XNO", date: DAY, eurPerUnit: "3" }])).toEqual({ saved: 1, written: true });
+    expect(saveManualRates([{ currency: "XNO", date: DAY, eurPerUnit: "3" }])).toEqual({ saved: 1, written: true, stale: 0 });
     expect(stored()).toEqual([
       { currency: "NANO", date: "2025-06-11", eurPerUnit: "5" },
       { currency: "XNO", date: DAY, eurPerUnit: "3" },
     ]);
   });
 
-  it("a stale NANO price never overwrites a saved XNO price", () => {
+  it("a NANO price saved on purpose replaces the XNO price, as the last write", () => {
     storeRates([{ currency: "XNO", date: DAY, eurPerUnit: "3" }]);
-    saveManualRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }]);
+    expect(saveManualRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }]).saved).toBe(1);
+    expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "2" }]);
+    expect(getManualRates().get(DAY)?.get("XNO")).toBe("2");
+  });
+
+  it("an unchanged row never writes its older price over one saved since", () => {
+    storeRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }, { currency: "XNO", date: DAY, eurPerUnit: "3" }]);
+    expect(saveManualRates([{ currency: "NANO", date: DAY, eurPerUnit: "2", unchangedFrom: "2" }])).toEqual({ saved: 0, written: true, stale: 1 });
+    // The newer XNO price stays, and the NANO copy it beats is gone.
     expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "3" }]);
-    expect(getManualRates().get(DAY)?.get("XNO")).toBe("3");
+  });
+
+  it("an unchanged row whose price is still stored is saved again (and moved to XNO)", () => {
+    storeRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }]);
+    expect(saveManualRates([{ currency: "NANO", date: DAY, eurPerUnit: "2,0", unchangedFrom: "2" }])).toEqual({ saved: 1, written: true, stale: 0 });
+    expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "2.0" }]);
+  });
+
+  it("repeated NANO prices keep the last one, in one batch and in two calls, as the engine reads them", () => {
+    saveManualRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }, { currency: "NANO", date: DAY, eurPerUnit: "4" }]);
+    expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "4" }]);
+    localStorage.clear();
+    setManualRate("NANO", DAY, "2");
+    setManualRate("NANO", DAY, "4");
+    expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "4" }]);
+  });
+
+  it("in one batch XNO wins over NANO in any order, and an edited row wins over an unchanged one", () => {
+    saveManualRates([{ currency: "XNO", date: DAY, eurPerUnit: "3" }, { currency: "NANO", date: DAY, eurPerUnit: "2" }]);
+    expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "3" }]);
+    localStorage.clear();
+    saveManualRates([
+      { currency: "XNO", date: DAY, eurPerUnit: "5" },
+      { currency: "XNO", date: DAY, eurPerUnit: "3", unchangedFrom: "3" },
+    ]);
+    expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "5" }]);
+  });
+
+  it("keeps other coins of the day, replaces a padded old ticker, and goes on after a stale row", () => {
+    storeRates([
+      { currency: "BTC", date: DAY, eurPerUnit: "100" },
+      { currency: " nano ", date: ` ${DAY}`, eurPerUnit: "1" },
+    ]);
+    expect(saveManualRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }]).saved).toBe(1);
+    expect(stored()).toEqual([
+      { currency: "BTC", date: DAY, eurPerUnit: "100" },
+      { currency: "XNO", date: DAY, eurPerUnit: "2" },
+    ]);
+    storeRates([{ currency: "XNO", date: DAY, eurPerUnit: "3" }]);
+    expect(saveManualRates([
+      { currency: "NANO", date: DAY, eurPerUnit: "2", unchangedFrom: "2" },
+      { currency: "SOL", date: DAY, eurPerUnit: "50" },
+    ])).toEqual({ saved: 1, written: true, stale: 1 });
+    expect(stored()).toEqual([
+      { currency: "XNO", date: DAY, eurPerUnit: "3" },
+      { currency: "SOL", date: DAY, eurPerUnit: "50" },
+    ]);
+  });
+
+  it("an unreadable XNO price does not hide a readable NANO price, in the panel or the engine", () => {
+    storeRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }, { currency: "XNO", date: DAY, eurPerUnit: "abc" }]);
+    expect(rateInputs(ratesPanel([xnoRow()]).container)[0]!.value).toBe("2");
+    expect(rateInputs(ratesPanel([]).container).map((i) => i.value)).toEqual(["2"]);
+    expect(getManualRates().get(DAY)?.get("XNO")).toBe("2");
+  });
+
+  it("the stored-price panel shows the last of repeated NANO prices, as the engine does", () => {
+    storeRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }, { currency: "NANO", date: DAY, eurPerUnit: "4" }]);
+    expect(rateInputs(ratesPanel([]).container).map((i) => i.value)).toEqual(["4"]);
+    expect(getManualRates().get(DAY)?.get("XNO")).toBe("4");
   });
 
   it("the stored-price panel shows one row per coin and day, and an edit of the NANO row is kept as XNO", () => {
@@ -123,12 +212,72 @@ describe("saveManualRates with NANO and XNO", () => {
     expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "3" }]);
   });
 
-  it("a stale panel's unchanged NANO row does not overwrite an XNO price saved since", () => {
+  it("saved prices stay editable", () => {
+    storeRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }, { currency: "SOL", date: "2025-06-11", eurPerUnit: "50" }]);
+    for (const input of rateInputs(ratesPanel([xnoRow()]).container)) {
+      expect(input.readOnly).toBe(false);
+      expect(input.disabled).toBe(false);
+    }
+  });
+});
+
+describe("a panel drawn before another tab saved an XNO price", () => {
+  const savedLabel = (c: HTMLElement) => c.querySelector<HTMLElement>(".crypto-rates-saved-msg")!;
+
+  it("an unchanged NANO row keeps the newer XNO price, shows no «Guardado» and redraws", () => {
     storeRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }]);
-    const { container } = ratesPanel([]);
-    storeRates([{ currency: "XNO", date: DAY, eurPerUnit: "3" }]); // saved in another tab
+    const { container, saves } = ratesPanel([]);
+    storeRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }, { currency: "XNO", date: DAY, eurPerUnit: "3" }]);
     save(container, "#crypto-rates-save-btn");
     expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "3" }]);
+    expect(savedLabel(container).hidden).toBe(true);
+    expect(saves).toEqual(["refresh"]);
+  });
+
+  it("a NANO row the user edits is saved as XNO", () => {
+    storeRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }]);
+    const { container, saves } = ratesPanel([]);
+    storeRates([{ currency: "XNO", date: DAY, eurPerUnit: "3" }]);
+    rateInputs(container)[0]!.value = "4";
+    save(container, "#crypto-rates-save-btn");
+    expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "4" }]);
+    expect(savedLabel(container).hidden).toBe(false);
+    expect(saves).toEqual(["save"]);
+  });
+
+  it("a second edit before the redraw is saved too", () => {
+    storeRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }]);
+    const { container, saves } = ratesPanel([]);
+    const input = rateInputs(container)[0]!;
+    input.value = "4";
+    save(container, "#crypto-rates-save-btn");
+    expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "4" }]);
+    expect(input.dataset.currency).toBe("XNO");
+    expect(input.dataset.initialValue).toBe("4");
+    input.value = "5";
+    save(container, "#crypto-rates-save-btn");
+    expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "5" }]);
+    expect(saves).toEqual(["save", "save"]);
+  });
+
+  it("an unchanged XNO row prefilled from NANO keeps the newer XNO price", () => {
+    storeRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }]);
+    const { container, saves } = ratesPanel([xnoRow()]);
+    expect(rateInputs(container)[0]!.value).toBe("2");
+    storeRates([{ currency: "XNO", date: DAY, eurPerUnit: "3" }]);
+    save(container, "#crypto-rates-save-btn");
+    expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "3" }]);
+    expect(savedLabel(container).hidden).toBe(true);
+    expect(saves).toEqual(["refresh"]);
+  });
+
+  it("control: an unchanged row whose price nobody changed still saves, with «Guardado»", () => {
+    storeRates([{ currency: "XNO", date: DAY, eurPerUnit: "2" }]);
+    const { container, saves } = ratesPanel([xnoRow()]);
+    save(container, "#crypto-rates-save-btn");
+    expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "2" }]);
+    expect(savedLabel(container).hidden).toBe(false);
+    expect(saves).toEqual(["save"]);
   });
 });
 
