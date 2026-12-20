@@ -70,9 +70,9 @@ export function normalizeManualQuote(
   if (!rate.isFinite() || rate.lessThanOrEqualTo(0)) return null;
   if (numberTextOutOfRange(eurPerUnit)) return null;
 
-  const currency = normalizeCurrency(quote.currency.toUpperCase());
+  const currency = normalizeCurrency(quote.currency.trim().toUpperCase());
   return {
-    date: normalizeDate(quote.date),
+    date: normalizeDate(quote.date.trim()),
     currency: isCryptoSymbolAlias(currency) ? canonicalCryptoSymbol(currency) : currency,
     eurPerUnit,
   };

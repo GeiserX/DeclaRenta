@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   bindManualOpeningLotsPanel,
   bindManualRatesPanel,
+  clearManualRates,
   getManualOpeningLots,
   getManualRates,
   renderManualOpeningLotsPanel,
@@ -327,5 +328,72 @@ describe("opening lots of NANO and XNO", () => {
     rows[2]!.querySelector<HTMLInputElement>("[data-field='pricePerShare']")!.value = "2";
     save(after, "#manual-opening-lots-save-btn");
     expect(savedLots()).toEqual(["XNO 5@1.5 EUR", "XNO 5@1.6 USD", "XNO 1@2 EUR"]);
+  });
+});
+
+describe("Manual price normalization parity and external-clear protection", () => {
+  it("engine, panel, and untouched Save agree on padded currency and padded date entries", () => {
+    for (const [label, paddedEntry, expected] of [
+      ["padded currency", { currency: " XNO ", date: DAY, eurPerUnit: "8" }, "8"],
+      ["padded date", { currency: "XNO", date: ` ${DAY} `, eurPerUnit: "3" }, "3"],
+    ] as const) {
+      localStorage.clear();
+      storeRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }, paddedEntry]);
+
+      // Engine before untouched Save reads the same price the panel shows.
+      expect(getManualRates().get(DAY)?.get("XNO"), label).toBe(expected);
+
+      const box = mount(renderManualRatesPanel([xnoRow()]));
+      const input = box.querySelector<HTMLInputElement>(".crypto-rate-input")!;
+      expect(input.value, label).toBe(expected);
+
+      const onSave = vi.fn();
+      bindManualRatesPanel(box, onSave);
+      box.querySelector<HTMLButtonElement>("#crypto-rates-save-btn")!.click();
+
+      // Untouched Save preserves the exact same engine valuation and stores clean canonical keys.
+      expect(getManualRates().get(DAY)?.get("XNO"), label).toBe(expected);
+      expect(stored(), label).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: expected }]);
+    }
+  });
+
+  it("does not resurrect an externally cleared price when saving an unrelated new price", () => {
+    storeRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }]);
+    const solRow = { symbol: "SOL", description: "Solana", date: DAY, quantity: "1", currency: "SOL" } as UnresolvedValuation;
+    const box = mount(renderManualRatesPanel([solRow]));
+    const onSave = vi.fn();
+    bindManualRatesPanel(box, onSave);
+
+    // Another tab clears all stored prices before the user fills in SOL.
+    clearManualRates();
+    const solInput = box.querySelector<HTMLInputElement>('.crypto-rate-input[data-currency="SOL"]')!;
+    solInput.value = "55";
+    box.querySelector<HTMLButtonElement>("#crypto-rates-save-btn")!.click();
+
+    expect(stored()).toEqual([{ currency: "SOL", date: DAY, eurPerUnit: "55" }]);
+    expect(onSave).toHaveBeenCalledWith("save");
+  });
+
+  it("scopes stale cleanup to the matching date and keeps exact-ticker prefill date-isolated", () => {
+    const otherDay = "2025-06-11";
+    storeRates([
+      { currency: "NANO", date: DAY, eurPerUnit: "2" },
+      { currency: "XNO", date: DAY, eurPerUnit: "3" },
+      { currency: "NANO", date: otherDay, eurPerUnit: "7" },
+    ]);
+    const res = saveManualRates([{ currency: "NANO", date: DAY, eurPerUnit: "2", unchangedFrom: "2" }]);
+    expect(res).toEqual({ saved: 0, written: true, stale: 1 });
+    // Stale cleanup drops NANO on DAY only, leaving otherDay untouched.
+    expect(stored()).toEqual([
+      { currency: "XNO", date: DAY, eurPerUnit: "3" },
+      { currency: "NANO", date: otherDay, eurPerUnit: "7" },
+    ]);
+
+    // Exact-ticker XNO on DAY must not prefill an unresolved XNO row on another date.
+    localStorage.clear();
+    storeRates([{ currency: "XNO", date: DAY, eurPerUnit: "3" }]);
+    const box = mount(renderManualRatesPanel([xnoRow(otherDay)]));
+    const input = box.querySelector<HTMLInputElement>(`.crypto-rate-input[data-date="${otherDay}"]`)!;
+    expect(input.value).toBe("");
   });
 });

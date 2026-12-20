@@ -102,7 +102,7 @@ function writeStoredOpeningLots(entries: StoredManualOpeningLot[]): boolean {
 
 /** A saved or typed price as lookups read it, or null when no lookup can use it. */
 function normalizedQuote(quote: ManualRateQuote): { date: string; currency: string; eurPerUnit: string } | null {
-  return normalizeManualQuote({ currency: quote.currency.trim(), date: quote.date.trim(), eurPerUnit: quote.eurPerUnit });
+  return normalizeManualQuote(quote);
 }
 
 /**
@@ -236,11 +236,12 @@ export function saveManualRates(quotes: readonly ManualRateSubmission[]): { save
   for (const [key, quote] of batch) {
     const sameCoinDay = (e: StoredManualRate): boolean => canonicalRateKey(e) === key;
     const current = effectivePrices(entries).get(key);
-    if (!quote.edited && current && !sameRate(current.entry.eurPerUnit, quote.eurPerUnit)) {
-      // The row shows an older price: keep the newer one, and drop the old
-      // ticker's copies it already beats.
+    if (!quote.edited && (!current || !sameRate(current.entry.eurPerUnit, quote.eurPerUnit))) {
+      // The row shows an older price (changed or cleared elsewhere): keep
+      // storage as it is, and drop the old ticker's copies an explicit price
+      // already beats.
       stale++;
-      if (current.explicit) {
+      if (current?.explicit) {
         const kept = entries.filter((e) => !(sameCoinDay(e) && isCryptoSymbolAlias(e.currency)));
         changed ||= kept.length !== entries.length;
         entries = kept;
