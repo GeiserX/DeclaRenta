@@ -3,6 +3,7 @@ import Decimal from "decimal.js";
 import { formatDateDmy, isYearEndDate, normalizeDate } from "../engine/dates.js";
 import { plainOrExponent } from "../engine/amount-range.js";
 import { readableDay } from "./csv-utils.js";
+import { canonicalizeCryptoSymbols } from "../engine/crypto-aliases.js";
 
 export function createEmptyStatement(): Statement {
   return {
@@ -34,6 +35,9 @@ export function createEmptyStatement(): Statement {
  */
 export function mergeStatement(target: Statement, source: Statement, brokerName?: string): Statement {
   if (brokerName) stampBroker(source, brokerName);
+  // A coin one broker writes under its old ticker (Nano as NANO) must pool
+  // with the same coin at another broker (XNO), whatever parser read it.
+  canonicalizeCryptoSymbols(source);
   target.accountId = target.accountId || source.accountId;
   target.fromDate = minDate(target.fromDate, source.fromDate);
   target.toDate = maxDate(target.toDate, source.toDate);

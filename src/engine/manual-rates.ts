@@ -11,7 +11,9 @@
  *   - date    → normalized to YYYY-MM-DD (accepts YYYYMMDD and IBKR datetimes)
  *   - currency→ upper-cased AND stablecoin-normalized (USDT→USD) so the key
  *     matches how lookups resolve currencies; otherwise a hand-typed "USDT"
- *     would be stored under a key the lookup never queries.
+ *     would be stored under a key the lookup never queries. A coin's old
+ *     ticker becomes its current one (NANO→XNO, `crypto-aliases.ts`), as the
+ *     parsers write it.
  *   - eurPerUnit → validated with Decimal; non-finite or ≤0 entries dropped,
  *     and so is a rate no price reaches (more than 20 integer digits, or below
  *     10^-20, `numberTextOutOfRange`): decimal.js reads "1e1000000000" as
@@ -24,6 +26,7 @@ import type { ManualRateQuote } from "../types/tax.js";
 import { normalizeDate } from "./dates.js";
 import { normalizeCurrency } from "./ecb.js";
 import { numberTextOutOfRange } from "./amount-range.js";
+import { canonicalCryptoSymbol, isCryptoSymbolAlias } from "./crypto-aliases.js";
 
 export type { ManualRateQuote };
 
@@ -67,9 +70,10 @@ export function normalizeManualQuote(
   if (!rate.isFinite() || rate.lessThanOrEqualTo(0)) return null;
   if (numberTextOutOfRange(eurPerUnit)) return null;
 
+  const currency = normalizeCurrency(quote.currency.trim().toUpperCase());
   return {
-    date: normalizeDate(quote.date),
-    currency: normalizeCurrency(quote.currency.toUpperCase()),
+    date: normalizeDate(quote.date.trim()),
+    currency: isCryptoSymbolAlias(currency) ? canonicalCryptoSymbol(currency) : currency,
     eurPerUnit,
   };
 }
@@ -77,13 +81,21 @@ export function normalizeManualQuote(
 /**
  * Build an EcbRateMap (date → currency → EUR-per-1-unit) from raw quotes.
  * Invalid entries are silently skipped. Later quotes for the same currency+date
- * win (last-write-wins), matching how the UI upserts a single row.
+ * win (last-write-wins), matching how the UI upserts a single row. A quote
+ * stored under a coin's old ticker (NANO) values the coin (XNO) only when no
+ * quote names the current ticker for that date: the current one is the newer
+ * entry, typed after the rename.
  */
 export function buildManualRateMap(quotes: ManualRateQuote[]): EcbRateMap {
   const map: EcbRateMap = new Map();
+  const explicit = new Set<string>();
   for (const quote of quotes) {
     const norm = normalizeManualQuote(quote);
     if (norm === null) continue;
+    const key = `${norm.date}|${norm.currency}`;
+    const fromAlias = isCryptoSymbolAlias(quote.currency);
+    if (fromAlias && explicit.has(key)) continue;
+    if (!fromAlias) explicit.add(key);
     if (!map.has(norm.date)) map.set(norm.date, new Map());
     map.get(norm.date)!.set(norm.currency, norm.eurPerUnit);
   }

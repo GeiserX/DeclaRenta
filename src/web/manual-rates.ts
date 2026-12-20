@@ -13,9 +13,11 @@
 import { t, type TranslationKey } from "../i18n/index.js";
 import type { EcbRateMap } from "../types/ecb.js";
 import type { ManualOpeningLot, TaxMessage, UnresolvedValuation } from "../types/tax.js";
+import Decimal from "decimal.js";
 import {
   buildManualRateMap,
   coerceManualQuotes,
+  normalizeDecimalString,
   normalizeManualQuote,
   type ManualRateQuote,
 } from "../engine/manual-rates.js";
@@ -24,6 +26,7 @@ import {
   manualOpeningLotKey,
   normalizeManualOpeningLot,
 } from "../engine/manual-opening-lots.js";
+import { isCryptoSymbolAlias } from "../engine/crypto-aliases.js";
 import { esc } from "./esc.js";
 
 const STORAGE_KEY = "declarenta_manual_rates";
@@ -97,6 +100,61 @@ function writeStoredOpeningLots(entries: StoredManualOpeningLot[]): boolean {
   return true;
 }
 
+/** A saved or typed price as lookups read it, or null when no lookup can use it. */
+function normalizedQuote(quote: ManualRateQuote): { date: string; currency: string; eurPerUnit: string } | null {
+  return normalizeManualQuote(quote);
+}
+
+/**
+ * The key a price values: its date and the coin's current ticker, as lookups
+ * resolve them. NANO and XNO on one day share a key (`crypto-aliases.ts`).
+ */
+function canonicalRateKey(quote: { currency: string; date: string }): string {
+  const norm = normalizedQuote({ currency: quote.currency, date: quote.date, eurPerUnit: "1" });
+  return norm ? `${norm.date}|${norm.currency}` : `${quote.date.trim()}|${quote.currency.trim().toUpperCase()}`;
+}
+
+/** True when two typed prices are the same number ("2", "2,0" and "2.00" are). */
+function sameRate(a: string, b: string): boolean {
+  try {
+    return new Decimal(normalizeDecimalString(a)).equals(normalizeDecimalString(b));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The price that values each coin and day, as `buildManualRateMap` picks it:
+ * only readable prices count, one under the coin's current ticker (XNO) wins
+ * over one under its old ticker (NANO), and otherwise the later one wins.
+ */
+function effectivePrices(entries: readonly StoredManualRate[]): Map<string, { entry: StoredManualRate; explicit: boolean }> {
+  const byKey = new Map<string, { entry: StoredManualRate; explicit: boolean }>();
+  for (const entry of entries) {
+    if (normalizedQuote(entry) === null) continue;
+    const key = canonicalRateKey(entry);
+    const explicit = !isCryptoSymbolAlias(entry.currency);
+    if (!explicit && byKey.get(key)?.explicit) continue;
+    byKey.set(key, { entry, explicit });
+  }
+  return byKey;
+}
+
+/**
+ * One saved price per coin and day: the one that values it (`effectivePrices`).
+ * A day whose saved prices are all unreadable still shows its last one, so the
+ * user can see and fix it. The panel shows and edits only these.
+ */
+function effectiveStored(stored: StoredManualRate[]): StoredManualRate[] {
+  const valid = effectivePrices(stored);
+  const byKey = new Map<string, StoredManualRate>();
+  for (const entry of stored) {
+    const key = canonicalRateKey(entry);
+    byKey.set(key, valid.get(key)?.entry ?? entry);
+  }
+  return [...byKey.values()];
+}
+
 /**
  * Build an EcbRateMap (date → currency → EUR-per-1-unit) from stored manual
  * quotes, delegating all validation/normalization to the shared engine helper
@@ -135,27 +193,67 @@ export function clearManualOpeningLots(): boolean {
 }
 
 /**
+ * A price to save. `unchangedFrom` is the price the panel showed in that row
+ * when it was drawn; a row the user did not edit gives the same price.
+ */
+export type ManualRateSubmission = ManualRateQuote & { unchangedFrom?: string };
+
+/**
  * Persist several manual EUR-per-unit quotes in ONE write, so a refused write
- * leaves the old prices whole. `saved` counts the valid quotes (an invalid
+ * leaves the old prices whole. `saved` counts the prices stored (an invalid
  * one, e.g. non-numeric or non-positive, is skipped); `written` is false when
  * the browser refused the write, and then nothing was saved (#472).
+ *
+ * Each coin and day keeps one price, under the coin's current ticker (NANO is
+ * stored as XNO). When the batch names a coin and day twice, the batch is read
+ * as `buildManualRateMap` reads storage: an edited row wins over an unchanged
+ * one, then XNO over NANO, then the later one. A row the user did not edit
+ * (`unchangedFrom`) is not saved when the stored price changed since the panel
+ * was drawn (another tab saved a new one): `stale` counts those, and the newer
+ * price stays.
  */
-export function saveManualRates(quotes: readonly ManualRateQuote[]): { saved: number; written: boolean } {
+export function saveManualRates(quotes: readonly ManualRateSubmission[]): { saved: number; written: boolean; stale: number } {
   // Normalize the key exactly as lookups do (upper-case + stablecoin→fiat +
-  // date to YYYY-MM-DD) and canonicalize the rate to dot-decimal, so a
-  // hand-typed "sol"/"USDT"/"142,50" matches and parses at lookup time and
-  // re-saving the same row upserts instead of duplicating.
+  // old ticker→current + date to YYYY-MM-DD) and canonicalize the rate to
+  // dot-decimal, so a hand-typed "sol"/"USDT"/"142,50" matches and parses at
+  // lookup time and re-saving the same row upserts instead of duplicating.
+  const batch = new Map<string, { date: string; currency: string; eurPerUnit: string; edited: boolean; explicit: boolean }>();
+  for (const quote of quotes) {
+    const norm = normalizedQuote(quote);
+    if (norm === null) continue;
+    const key = `${norm.date}|${norm.currency}`;
+    const edited = quote.unchangedFrom === undefined || !sameRate(norm.eurPerUnit, quote.unchangedFrom);
+    const explicit = !isCryptoSymbolAlias(quote.currency);
+    const prev = batch.get(key);
+    if (prev && (prev.edited !== edited ? prev.edited : prev.explicit && !explicit)) continue;
+    batch.set(key, { ...norm, edited, explicit });
+  }
+
   let entries = readStored();
   let saved = 0;
-  for (const quote of quotes) {
-    const norm = normalizeManualQuote(quote);
-    if (norm === null) continue;
-    entries = entries.filter((e) => !(e.currency === norm.currency && e.date === norm.date));
-    entries.push({ currency: norm.currency, date: norm.date, eurPerUnit: norm.eurPerUnit });
+  let stale = 0;
+  let changed = false;
+  for (const [key, quote] of batch) {
+    const sameCoinDay = (e: StoredManualRate): boolean => canonicalRateKey(e) === key;
+    const current = effectivePrices(entries).get(key);
+    if (!quote.edited && (!current || !sameRate(current.entry.eurPerUnit, quote.eurPerUnit))) {
+      // The row shows an older price (changed or cleared elsewhere): keep
+      // storage as it is, and drop the old ticker's copies an explicit price
+      // already beats.
+      stale++;
+      if (current?.explicit) {
+        const kept = entries.filter((e) => !(sameCoinDay(e) && isCryptoSymbolAlias(e.currency)));
+        changed ||= kept.length !== entries.length;
+        entries = kept;
+      }
+      continue;
+    }
+    entries = entries.filter((e) => !sameCoinDay(e));
+    entries.push({ currency: quote.currency, date: quote.date, eurPerUnit: quote.eurPerUnit });
     saved++;
   }
-  if (saved === 0) return { saved: 0, written: true };
-  return writeStored(entries) ? { saved, written: true } : { saved: 0, written: false };
+  if (saved === 0 && !changed) return { saved: 0, written: true, stale };
+  return writeStored(entries) ? { saved, written: true, stale } : { saved: 0, written: false, stale };
 }
 
 /**
@@ -167,23 +265,6 @@ export function saveManualRates(quotes: readonly ManualRateQuote[]): { saved: nu
  */
 export function setManualRate(currency: string, date: string, eurPerUnit: string): boolean {
   return saveManualRates([{ currency, date, eurPerUnit }]).saved === 1;
-}
-
-function openingLotIdentityKey(
-  lot: Pick<
-    ManualOpeningLot,
-    "symbol" | "isin" | "assetCategory" | "currency" | "acquireDate" | "quantity" | "pricePerShare"
-  >,
-): string {
-  return [
-    lot.symbol.trim().toUpperCase(),
-    lot.isin.trim().toUpperCase(),
-    lot.assetCategory.trim().toUpperCase(),
-    lot.currency.trim().toUpperCase(),
-    lot.acquireDate.trim(),
-    lot.quantity.trim(),
-    lot.pricePerShare.trim(),
-  ].join("|");
 }
 
 /**
@@ -208,12 +289,10 @@ export function saveManualOpeningLotGroups(
       }
       continue;
     }
-    const deduped = new Map<string, ManualOpeningLot>();
-    for (const lot of validLots) {
-      deduped.set(openingLotIdentityKey(lot), lot);
-    }
-    entries = [...existing, ...deduped.values()];
-    saved += deduped.size;
+    // Keep every row, even two that look the same: each is a lot the user
+    // holds (a NANO lot and an XNO lot of one day and price are two lots).
+    entries = [...existing, ...validLots];
+    saved += validLots.length;
   }
   if (saved === 0) return { saved: 0, written: true };
   return writeStoredOpeningLots(entries) ? { saved, written: true } : { saved: 0, written: false };
@@ -284,10 +363,10 @@ function collectStoredOpeningLotIssues(): ManualOpeningLotIssue[] {
 
 /** Look up the currently-stored quote for a currency+date pair (for prefill). */
 function storedRateFor(currency: string, date: string): string {
-  const norm = normalizeManualQuote({ currency, date, eurPerUnit: "1" });
-  const key = norm ?? { currency: currency.toUpperCase(), date };
-  const hit = readStored().find((e) => e.currency === key.currency && e.date === key.date);
-  return hit?.eurPerUnit ?? "";
+  // A price saved under a coin's old ticker (NANO) still values it (XNO), and
+  // the panel shows it unless a readable price for the current ticker exists.
+  const key = canonicalRateKey({ currency, date });
+  return effectiveStored(readStored()).find((e) => canonicalRateKey(e) === key)?.eurPerUnit ?? "";
 }
 
 function renderClearRatesButton(): string {
@@ -312,6 +391,7 @@ function storedRateRows(stored: StoredManualRate[]): string {
             class="crypto-rate-input"
             data-currency="${esc(e.currency)}"
             data-date="${esc(e.date)}"
+            data-initial-value="${esc(e.eurPerUnit)}"
             placeholder="${esc(tr("crypto_rates.placeholder"))}"
             value="${esc(e.eurPerUnit)}" />
         </td>
@@ -382,11 +462,13 @@ function renderStoredRatesPanel(stored: StoredManualRate[], saved: boolean): str
  * the panel, so the new panel has to carry the confirmation (#472).
  */
 export function renderManualRatesPanel(unresolved: UnresolvedValuation[], { saved = false }: { saved?: boolean } = {}): string {
-  const stored = readStored();
+  const stored = effectiveStored(readStored());
   if (unresolved.length === 0) return stored.length > 0 ? renderStoredRatesPanel(stored, saved) : "";
   // Prices already saved for swaps that no longer need one stay editable here
-  // too; otherwise a mistyped one could only be removed with "clear all".
-  const savedElsewhere = stored.filter((e) => !unresolved.some((u) => u.currency === e.currency && u.date === e.date));
+  // too; otherwise a mistyped one could only be removed with "clear all". A
+  // price an unresolved row already shows (a NANO price for an XNO row) is
+  // not listed twice.
+  const savedElsewhere = stored.filter((e) => !unresolved.some((u) => canonicalRateKey(u) === canonicalRateKey(e)));
 
   const rows = unresolved
     .map((u, i) => {
@@ -405,6 +487,7 @@ export function renderManualRatesPanel(unresolved: UnresolvedValuation[], { save
             data-row="${i}"
             data-currency="${esc(u.currency)}"
             data-date="${esc(u.date)}"
+            data-initial-value="${esc(prefill)}"
             placeholder="${esc(tr("crypto_rates.placeholder"))}"
             value="${esc(prefill)}" />
         </td>
@@ -437,6 +520,29 @@ export function renderManualRatesPanel(unresolved: UnresolvedValuation[], { save
   </div>`;
 }
 
+/**
+ * A saved lot keeps its own currency. One group can hold lots saved in
+ * different currencies (a NANO lot in EUR and an XNO lot in USD share the
+ * group CRYPTO:XNO), and a Save must not relabel a USD price as EUR.
+ */
+function lotCurrency(currency: string, groupCurrency: string): string {
+  return currency.trim().toUpperCase() || groupCurrency;
+}
+
+/** The currency next to a lot's price, shown only when it is not the group's. */
+function lotCurrencyLabel(currency: string, groupCurrency: string): string {
+  return `<span class="muted manual-opening-lot-currency"${currency === groupCurrency ? " hidden" : ""}> ${esc(currency)}</span>`;
+}
+
+/** Give a drawn row a currency, with its label. */
+function setRowCurrency(row: HTMLTableRowElement, currency: string, groupCurrency: string): void {
+  row.dataset.lotCurrency = currency;
+  const label = row.querySelector<HTMLElement>(".manual-opening-lot-currency");
+  if (!label) return;
+  label.textContent = ` ${currency}`;
+  label.hidden = currency === groupCurrency;
+}
+
 function renderOpeningLotRows(issue: ManualOpeningLotIssue): string {
   const maxDate = new Date().toISOString().slice(0, 10);
   const stored = storedOpeningLotsFor(issue.groupKey);
@@ -458,10 +564,10 @@ function renderOpeningLotRows(issue: ManualOpeningLotIssue): string {
 
   return rows
     .map(
-      (lot, index) => `<tr class="manual-opening-lot-row" data-group-key="${esc(issue.groupKey)}">
+      (lot, index) => `<tr class="manual-opening-lot-row" data-group-key="${esc(issue.groupKey)}" data-lot-currency="${esc(lotCurrency(lot.currency, issue.currency))}">
       <td><input type="date" max="${esc(maxDate)}" class="manual-opening-lot-input" data-field="acquireDate" value="${esc(lot.acquireDate)}" /></td>
       <td><input type="text" inputmode="decimal" class="manual-opening-lot-input" data-field="quantity" placeholder="${esc(tr("opening_lots.placeholder_quantity"))}" value="${esc(lot.quantity)}" /></td>
-      <td><input type="text" inputmode="decimal" class="manual-opening-lot-input" data-field="pricePerShare" placeholder="${esc(tr("opening_lots.placeholder_price"))}" value="${esc(lot.pricePerShare)}" /></td>
+      <td><input type="text" inputmode="decimal" class="manual-opening-lot-input" data-field="pricePerShare" placeholder="${esc(tr("opening_lots.placeholder_price"))}" value="${esc(lot.pricePerShare)}" />${lotCurrencyLabel(lotCurrency(lot.currency, issue.currency), issue.currency)}</td>
       <td class="manual-opening-lot-actions">
         <button type="button" class="btn-secondary btn-small manual-opening-lot-add" data-group-key="${esc(issue.groupKey)}">${esc(tr("opening_lots.add_row"))}</button>
         <button type="button" class="btn-secondary btn-small manual-opening-lot-remove" data-group-key="${esc(issue.groupKey)}" ${index === 0 && rows.length === 1 ? "disabled" : ""}>${esc(tr("opening_lots.remove_row"))}</button>
@@ -518,8 +624,8 @@ export function openingLotsRowsKey(messages: TaxMessage[]): string {
 
 const OPENING_LOT_FIELDS = ["acquireDate", "quantity", "pricePerShare"] as const;
 
-/** One typed row of a group: its three inputs and whether a refused Save flagged it. */
-type OpeningLotDraftRow = { values: string[]; invalid: boolean };
+/** One typed row of a group: its three inputs, its currency and whether a refused Save flagged it. */
+type OpeningLotDraftRow = { values: string[]; currency: string; invalid: boolean };
 
 /** The input the user is typing in: its group key, row and field, and the caret. */
 type OpeningLotFocus = { key: string; row: number; field: string; start: number | null; end: number | null };
@@ -574,6 +680,7 @@ export function readOpeningLotsDraft(panel: HTMLElement): OpeningLotsDraft {
       key,
       lotRows(group).map((row) => ({
         values: OPENING_LOT_FIELDS.map((f) => row.querySelector<HTMLInputElement>(`[data-field='${f}']`)?.value ?? ""),
+        currency: row.dataset.lotCurrency ?? "",
         invalid: row.querySelector(".manual-opening-lot-input[aria-invalid='true']") !== null,
       })),
     );
@@ -606,7 +713,9 @@ export function applyOpeningLotsDraft(panel: HTMLElement, draft: OpeningLotsDraf
     drawn.slice(rows.length).forEach((row) => row.remove());
     for (let i = drawn.length; i < rows.length; i++) tbody.insertAdjacentHTML("beforeend", renderEmptyOpeningLotRow(group));
     drawn = lotRows(group);
+    const groupCurrency = group.dataset.currency ?? "";
     rows.forEach((row, i) => {
+      setRowCurrency(drawn[i]!, row.currency || groupCurrency, groupCurrency);
       OPENING_LOT_FIELDS.forEach((f, j) => {
         const input = drawn[i]!.querySelector<HTMLInputElement>(`[data-field='${f}']`);
         if (!input) return;
@@ -707,8 +816,11 @@ export function renderManualOpeningLotsPanel(messages: TaxMessage[], { saved = f
  * the browser refuses says so and does not rerun; a good one empties every
  * price on screen, because a panel the user edits while the rerun waits stays
  * on screen and its next Save must not write the cleared prices back (#472 review).
+ * A row the user did not edit is not saved over a price stored since the panel
+ * was drawn; when that leaves nothing saved, `onSave("refresh")` redraws the
+ * panel with the stored prices and no «Guardado».
  */
-export function bindManualRatesPanel(container: HTMLElement, onSave: (action: "save" | "clear") => void): void {
+export function bindManualRatesPanel(container: HTMLElement, onSave: (action: "save" | "clear" | "refresh") => void): void {
   container.querySelector<HTMLButtonElement>("#crypto-rates-clear-btn")?.addEventListener("click", () => {
     const msg = container.querySelector<HTMLElement>(".crypto-rates-saved-msg");
     const errorMsg = container.querySelector<HTMLElement>(".crypto-rates-error-msg");
@@ -723,6 +835,7 @@ export function bindManualRatesPanel(container: HTMLElement, onSave: (action: "s
     if (errorMsg) errorMsg.hidden = true;
     container.querySelectorAll<HTMLInputElement>(".crypto-rate-input").forEach((input) => {
       input.value = "";
+      input.dataset.initialValue = "";
       input.removeAttribute("aria-invalid");
     });
     onSave("clear");
@@ -733,7 +846,8 @@ export function bindManualRatesPanel(container: HTMLElement, onSave: (action: "s
 
   btn.addEventListener("click", () => {
     const inputs = [...container.querySelectorAll<HTMLInputElement>(".crypto-rate-input")];
-    const quotes: ManualRateQuote[] = [];
+    const quotes: ManualRateSubmission[] = [];
+    const submitted: HTMLInputElement[] = [];
     let invalidRows = 0;
     for (const input of inputs) {
       const value = input.value.trim();
@@ -754,7 +868,13 @@ export function bindManualRatesPanel(container: HTMLElement, onSave: (action: "s
       } else {
         input.removeAttribute("aria-invalid");
       }
-      if (value) quotes.push({ currency, date, eurPerUnit: value });
+      if (!value) continue;
+      // The price the row showed when drawn: an unchanged row must not write an
+      // older price over one saved since (in another tab, or a NANO row shown
+      // before an XNO price was saved).
+      const initial = input.dataset.initialValue ?? "";
+      quotes.push({ currency, date, eurPerUnit: value, ...(initial ? { unchangedFrom: initial } : {}) });
+      submitted.push(input);
     }
 
     const msg = container.querySelector<HTMLElement>(".crypto-rates-saved-msg");
@@ -774,12 +894,26 @@ export function bindManualRatesPanel(container: HTMLElement, onSave: (action: "s
     // Only count entries that actually persisted (a write the browser
     // accepted), so a refused write doesn't fake a "saved" state or trigger a
     // no-op rerun.
-    const { saved: savedCount, written } = saveManualRates(quotes);
+    const { saved: savedCount, written, stale } = saveManualRates(quotes);
 
     if (msg) msg.hidden = savedCount === 0;
     showError(written ? null : "crypto_rates.save_error");
+    if (!written) return;
+
+    // A row now holds what is stored: a second edit before the redraw counts
+    // as an edit of that price, under the coin's current ticker.
+    for (const input of submitted) {
+      const norm = normalizedQuote({ currency: input.dataset.currency ?? "", date: input.dataset.date ?? "", eurPerUnit: input.value });
+      const now = storedRateFor(input.dataset.currency ?? "", input.dataset.date ?? "");
+      if (!norm || !now || !sameRate(now, norm.eurPerUnit)) continue;
+      input.dataset.initialValue = input.value.trim();
+      input.dataset.currency = norm.currency;
+    }
 
     if (savedCount > 0) onSave("save");
+    // Every row showed a price changed since: nothing was saved, so no
+    // «Guardado»; redraw the panel with the stored prices.
+    else if (stale > 0) onSave("refresh");
   });
 }
 
@@ -794,11 +928,12 @@ function revealFlagged(input: HTMLElement): void {
 
 function renderEmptyOpeningLotRow(groupEl: HTMLElement): string {
   const groupKey = groupEl.dataset.groupKey ?? "";
+  const groupCurrency = groupEl.dataset.currency ?? "";
   const maxDate = new Date().toISOString().slice(0, 10);
-  return `<tr class="manual-opening-lot-row" data-group-key="${esc(groupKey)}">
+  return `<tr class="manual-opening-lot-row" data-group-key="${esc(groupKey)}" data-lot-currency="${esc(groupCurrency)}">
     <td><input type="date" max="${esc(maxDate)}" class="manual-opening-lot-input" data-field="acquireDate" value="" /></td>
     <td><input type="text" inputmode="decimal" class="manual-opening-lot-input" data-field="quantity" placeholder="${esc(tr("opening_lots.placeholder_quantity"))}" value="" /></td>
-    <td><input type="text" inputmode="decimal" class="manual-opening-lot-input" data-field="pricePerShare" placeholder="${esc(tr("opening_lots.placeholder_price"))}" value="" /></td>
+    <td><input type="text" inputmode="decimal" class="manual-opening-lot-input" data-field="pricePerShare" placeholder="${esc(tr("opening_lots.placeholder_price"))}" value="" />${lotCurrencyLabel(groupCurrency, groupCurrency)}</td>
     <td class="manual-opening-lot-actions">
       <button type="button" class="btn-secondary btn-small manual-opening-lot-add" data-group-key="${esc(groupKey)}">${esc(tr("opening_lots.add_row"))}</button>
       <button type="button" class="btn-secondary btn-small manual-opening-lot-remove" data-group-key="${esc(groupKey)}">${esc(tr("opening_lots.remove_row"))}</button>
@@ -884,7 +1019,7 @@ export function bindManualOpeningLotsPanel(container: HTMLElement, onSave: (acti
           isin,
           ...(conid ? { conid } : {}),
           assetCategory,
-          currency,
+          currency: row.dataset.lotCurrency || currency,
           acquireDate,
           quantity,
           pricePerShare,

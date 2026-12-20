@@ -379,13 +379,13 @@ describe("a write the browser refuses is not counted as saved (#472)", () => {
   it("setManualRate and saveManualRates", () => {
     refuse();
     expect(setManualRate("SOL", "2025-04-10", "40")).toBe(false);
-    expect(saveManualRates([{ currency: "SOL", date: "2025-04-10", eurPerUnit: "40" }])).toEqual({ saved: 0, written: false });
+    expect(saveManualRates([{ currency: "SOL", date: "2025-04-10", eurPerUnit: "40" }])).toEqual({ saved: 0, written: false, stale: 0 });
     expect(store[KEY]).toBeUndefined();
   });
 
   it("an invalid quote alone needs no write and is no failure", () => {
     refuse();
-    expect(saveManualRates([{ currency: "SOL", date: "2025-04-10", eurPerUnit: "abc" }])).toEqual({ saved: 0, written: true });
+    expect(saveManualRates([{ currency: "SOL", date: "2025-04-10", eurPerUnit: "abc" }])).toEqual({ saved: 0, written: true, stale: 0 });
   });
 
   it("saveManualRates stores several quotes in one write", () => {
@@ -398,7 +398,7 @@ describe("a write the browser refuses is not counted as saved (#472)", () => {
       { currency: "SOL", date: "2025-04-10", eurPerUnit: "40" },
       { currency: "ETH", date: "2025-05-01", eurPerUnit: "3000" },
       { currency: "ETH", date: "2025-05-02", eurPerUnit: "0" },
-    ])).toEqual({ saved: 2, written: true });
+    ])).toEqual({ saved: 2, written: true, stale: 0 });
     expect(writes).toBe(1);
     expect(JSON.parse(store[KEY]!)).toHaveLength(2);
   });

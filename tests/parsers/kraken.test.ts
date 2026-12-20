@@ -333,6 +333,26 @@ describe("krakenParser — stablecoin-quoted pairs split into real coin names", 
     expect(messages).toBeUndefined();
   });
 
+  // Kraken still writes Nano as NANO; the coin and other brokers use XNO.
+  it.each([["NANOEUR"], ["NANO/EUR"]])("%s is XNO/EUR", (pair) => {
+    const { trade, messages } = main(pair);
+    expect(trade.symbol).toBe("XNO");
+    expect(trade.currency).toBe("EUR");
+    expect(messages).toBeUndefined();
+  });
+
+  it("a NANOXBT swap books both legs as XNO and BTC", () => {
+    const { trades, parserMessages } = krakenParser.parse([HEADER, row("T1", "NANOXBT")].join("\n"));
+    expect(trades).toHaveLength(2);
+    const xno = trades.find((t) => t.symbol === "XNO")!;
+    const btc = trades.find((t) => t.symbol === "BTC")!;
+    expect(xno.buySell).toBe("BUY");
+    expect(xno.currency).toBe("BTC");
+    expect(btc.buySell).toBe("SELL");
+    expect(btc.currency).toBe("XNO");
+    expect(parserMessages).toBeUndefined();
+  });
+
   it.each([
     ["ETHDAI", "ETH", "DAI"],
     ["XBTCHF", "BTC", "CHF"],
@@ -371,6 +391,8 @@ describe("krakenParser — Ledgers CSV staking assets and Earn rewards", () => {
     ["ATOM21.S", "ATOM"],
     ["XBT.M", "BTC"],
     ["SOL.F", "SOL"],
+    ["NANO", "XNO"],
+    ["NANO.S", "XNO"],
   ])("staking reward in %s is booked as %s", (asset, symbol) => {
     const result = krakenParser.parse([HEADER, row("L1", "staking", "", asset)].join("\n"));
     expect(result.cashTransactions).toHaveLength(1);
