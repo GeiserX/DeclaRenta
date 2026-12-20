@@ -9,8 +9,8 @@ import { krakenParser } from "../../src/parsers/kraken.js";
 import { tradeRepublicParser } from "../../src/parsers/trade-republic.js";
 import { createEmptyStatement, finalizeMergedStatement, mergeStatement } from "../../src/parsers/merge.js";
 import { generateTaxReport } from "../../src/generators/report.js";
-import { buildManualRateMap } from "../../src/engine/manual-rates.js";
-import { canonicalCryptoSymbol, canonicalizeCryptoSymbols } from "../../src/engine/crypto-aliases.js";
+import { buildManualRateMap, normalizeManualQuote } from "../../src/engine/manual-rates.js";
+import { canonicalCryptoSymbol, canonicalizeCryptoSymbols, isCryptoSymbolAlias } from "../../src/engine/crypto-aliases.js";
 import { manualOpeningLotKey, normalizeManualOpeningLot } from "../../src/engine/manual-opening-lots.js";
 import type { Statement } from "../../src/types/broker.js";
 import type { EcbRateMap } from "../../src/types/ecb.js";
@@ -52,7 +52,7 @@ describe("NANO and XNO are one coin", () => {
     expect(statement.trades[1]!.commissionCurrency).toBe("XNO");
   });
 
-  it("merge renames NANO from any parser: trades, rewards, holdings and hints", () => {
+  it("merge renames NANO from any parser: trades, rewards and holdings, but not the hints", () => {
     const source = createEmptyStatement();
     source.trades.push({ symbol: "NANO", assetCategory: "CRYPTO", currency: "EUR", commissionCurrency: "EUR" } as Statement["trades"][number]);
     source.cashTransactions.push({ symbol: "NANO", currency: "NANO", type: "Crypto Reward Income" } as Statement["cashTransactions"][number]);
@@ -64,7 +64,25 @@ describe("NANO and XNO are one coin", () => {
     expect(merged.cashTransactions.map((c) => `${c.symbol}/${c.currency}`)).toEqual(["XNO/XNO", "NANO/USD"]);
     expect(merged.openPositions[0]!.symbol).toBe("XNO");
     expect(merged.holdingsBySource?.[0]?.openPositions[0]?.symbol).toBe("XNO");
-    expect(merged.manualRateHints?.[0]?.currency).toBe("XNO");
+    // A hint keeps its ticker: buildManualRateMap renames it and needs to
+    // know it named the old ticker.
+    expect(merged.manualRateHints?.[0]?.currency).toBe("NANO");
+    expect(buildManualRateMap(merged.manualRateHints!).get("2025-01-10")?.get("XNO")).toBe("1");
+  });
+
+  it("an XNO hint wins over a NANO hint for the same day, whichever broker is merged first", () => {
+    const withHint = (currency: string, eurPerUnit: string): Statement => {
+      const s = createEmptyStatement();
+      s.manualRateHints = [{ currency, date: "2025-06-10", eurPerUnit }];
+      return s;
+    };
+    for (const order of [[["XNO", "3"], ["NANO", "2"]], [["NANO", "2"], ["XNO", "3"]]]) {
+      const merged = createEmptyStatement();
+      for (const [currency, rate] of order) mergeStatement(merged, withHint(currency!, rate!), "Broker");
+      const map = buildManualRateMap(merged.manualRateHints!);
+      expect(map.get("2025-06-10")?.get("XNO")).toBe("3");
+      expect(map.get("2025-06-10")?.has("NANO")).toBe(false);
+    }
   });
 
   it("a Binance NANOEUR buy covers a Kraken NANOEUR sale", () => {
@@ -103,7 +121,7 @@ describe("NANO and XNO are one coin", () => {
     ].join("\n"));
     expect(binance.cashTransactions[0]!.symbol).toBe("XNO");
     expect(binance.cashTransactions[0]!.currency).toBe("XNO");
-    expect(binance.manualRateHints?.map((h) => h.currency)).toEqual(["XNO"]);
+    expect(binance.manualRateHints?.map((h) => h.currency)).toEqual(["NANO"]);
     const tr = tradeRepublicParser.parse([
       TR_HEADER,
       '"2025-06-10T10:00:00.000Z","2025-06-10","DEFAULT","TRADING","SELL","CRYPTO","Nano","XNO","-5.0000000000","2.000000","10.00","","","EUR","","","","Sell trade Nano, quantity: 5","tx-xno-sell","","","",""',
@@ -174,5 +192,84 @@ describe("NANO and XNO are one coin", () => {
       expect(map.get("2025-06-10")?.get("XNO")).toBe("3");
       expect(map.get("2025-06-10")?.has("NANO")).toBe(false);
     }
+  });
+
+  it("isCryptoSymbolAlias trims and ignores case, and is false for the current ticker", () => {
+    expect(isCryptoSymbolAlias(" nano ")).toBe(true);
+    expect(isCryptoSymbolAlias("NANO")).toBe(true);
+    expect(isCryptoSymbolAlias("XNO")).toBe(false);
+    expect(isCryptoSymbolAlias("BTC")).toBe(false);
+  });
+
+  it("canonicalizeCryptoSymbols keeps any other ticker exactly as written", () => {
+    const statement = createEmptyStatement();
+    statement.trades.push({ symbol: "btc", assetCategory: "CRYPTO", currency: "eur", commissionCurrency: "nano" } as Statement["trades"][number]);
+    canonicalizeCryptoSymbols(statement);
+    expect(statement.trades[0]!.symbol).toBe("btc");
+    expect(statement.trades[0]!.currency).toBe("eur");
+    expect(statement.trades[0]!.commissionCurrency).toBe("XNO");
+  });
+
+  it("canonicalizeCryptoSymbols renames crypto holdings per source and leaves a NANO stock alone", () => {
+    const statement = createEmptyStatement();
+    statement.openPositions.push({ symbol: "NANO", assetCategory: "STK" } as Statement["openPositions"][number]);
+    statement.holdingsBySource = [{
+      brokerSource: "Kraken",
+      openPositions: [
+        { symbol: "NANO", assetCategory: "CRYPTO" } as Statement["openPositions"][number],
+        { symbol: "NANO", assetCategory: "STK" } as Statement["openPositions"][number],
+      ],
+    } as NonNullable<Statement["holdingsBySource"]>[number]];
+    canonicalizeCryptoSymbols(statement);
+    expect(statement.openPositions[0]!.symbol).toBe("NANO");
+    expect(statement.holdingsBySource[0]!.openPositions.map((p) => p.symbol)).toEqual(["XNO", "NANO"]);
+  });
+
+  it("a crypto opening lot keeps the typed ticker unless it is an alias", () => {
+    const lot = (symbol: string) => ({
+      symbol, description: "", isin: "", assetCategory: "CRYPTO", currency: "EUR",
+      acquireDate: "2024-01-10", quantity: "5", pricePerShare: "1.5",
+    });
+    expect(normalizeManualOpeningLot(lot("btc"))!.symbol).toBe("btc");
+    expect(normalizeManualOpeningLot(lot("nano"))!.symbol).toBe("XNO");
+  });
+});
+
+describe("manual prices under NANO and XNO", () => {
+  const rate = (quotes: { currency: string; date: string; eurPerUnit: string }[], date: string, currency: string) =>
+    buildManualRateMap(quotes).get(date)?.get(currency);
+
+  it("an XNO price blocks a NANO price only on its own day", () => {
+    const quotes = [
+      { currency: "XNO", date: "2025-06-10", eurPerUnit: "3" },
+      { currency: "NANO", date: "2025-06-11", eurPerUnit: "2" },
+    ];
+    expect(rate(quotes, "2025-06-10", "XNO")).toBe("3");
+    expect(rate(quotes, "2025-06-11", "XNO")).toBe("2");
+  });
+
+  it("a price for another coin does not block a NANO price", () => {
+    const quotes = [
+      { currency: "BTC", date: "2025-06-10", eurPerUnit: "90000" },
+      { currency: "NANO", date: "2025-06-10", eurPerUnit: "2" },
+    ];
+    expect(rate(quotes, "2025-06-10", "XNO")).toBe("2");
+    expect(rate(quotes, "2025-06-10", "BTC")).toBe("90000");
+  });
+
+  it("the later of two NANO prices wins, and an XNO price still wins in any order", () => {
+    const nano2 = { currency: "NANO", date: "2025-06-10", eurPerUnit: "2" };
+    const nano3 = { currency: "NANO", date: "2025-06-10", eurPerUnit: "3" };
+    const xno4 = { currency: "XNO", date: "2025-06-10", eurPerUnit: "4" };
+    expect(rate([nano2, nano3], "2025-06-10", "XNO")).toBe("3");
+    expect(rate([xno4, nano2, nano3], "2025-06-10", "XNO")).toBe("4");
+    expect(rate([nano2, xno4, nano3], "2025-06-10", "XNO")).toBe("4");
+    expect(rate([nano2, nano3, xno4], "2025-06-10", "XNO")).toBe("4");
+  });
+
+  it("normalizeManualQuote renames only the alias", () => {
+    expect(normalizeManualQuote({ currency: "nano", date: "20250610", eurPerUnit: "2,5" })).toEqual({ currency: "XNO", date: "2025-06-10", eurPerUnit: "2.5" });
+    expect(normalizeManualQuote({ currency: "sol", date: "2025-06-10", eurPerUnit: "140" })?.currency).toBe("SOL");
+    expect(normalizeManualQuote({ currency: "USDT", date: "2025-06-10", eurPerUnit: "0.9" })?.currency).toBe("USD");
   });
 });

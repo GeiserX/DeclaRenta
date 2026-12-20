@@ -38,9 +38,12 @@ function renamed(symbol: string): string {
 
 /**
  * Rename every old crypto ticker in a parsed statement, in place: crypto
- * trades (coin, quote and fee coin), crypto reward income, crypto holdings and
- * the parser's EUR valuation hints. Rows of any other asset class keep their
- * ticker, so a stock named NANO is never touched.
+ * trades (coin, quote and fee coin), crypto reward income and crypto holdings.
+ * Rows of any other asset class keep their ticker, so a stock named NANO is
+ * never touched. The parser's EUR valuation hints keep the ticker they were
+ * written with: `buildManualRateMap` renames them and needs to know which
+ * hint named the old ticker, so a hint for XNO wins over one for NANO on the
+ * same day in whatever order the brokers were merged.
  */
 export function canonicalizeCryptoSymbols(statement: Statement): Statement {
   for (const t of statement.trades) {
@@ -60,6 +63,5 @@ export function canonicalizeCryptoSymbols(statement: Statement): Statement {
       if (p.assetCategory === "CRYPTO") p.symbol = renamed(p.symbol);
     }
   }
-  for (const h of statement.manualRateHints ?? []) h.currency = renamed(h.currency);
   return statement;
 }
