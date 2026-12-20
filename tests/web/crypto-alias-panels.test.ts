@@ -374,6 +374,26 @@ describe("Manual price normalization parity and external-clear protection", () =
     expect(onSave).toHaveBeenCalledWith("save");
   });
 
+  it("resets data-initial-value on local Clear so re-entering the same price before redraw saves it", () => {
+    storeRates([{ currency: "NANO", date: DAY, eurPerUnit: "2" }]);
+    const box = mount(renderManualRatesPanel([xnoRow()]));
+    const onSave = vi.fn();
+    bindManualRatesPanel(box, onSave);
+
+    box.querySelector<HTMLButtonElement>("#crypto-rates-clear-btn")!.click();
+    expect(onSave).toHaveBeenLastCalledWith("clear");
+    expect(stored()).toEqual([]);
+
+    // User re-enters the exact price that was cleared before the panel redraws.
+    const input = box.querySelector<HTMLInputElement>(".crypto-rate-input")!;
+    expect(input.dataset.initialValue).toBe("");
+    input.value = "2";
+    box.querySelector<HTMLButtonElement>("#crypto-rates-save-btn")!.click();
+
+    expect(stored()).toEqual([{ currency: "XNO", date: DAY, eurPerUnit: "2" }]);
+    expect(onSave).toHaveBeenLastCalledWith("save");
+  });
+
   it("scopes stale cleanup to the matching date and keeps exact-ticker prefill date-isolated", () => {
     const otherDay = "2025-06-11";
     storeRates([

@@ -835,6 +835,7 @@ export function bindManualRatesPanel(container: HTMLElement, onSave: (action: "s
     if (errorMsg) errorMsg.hidden = true;
     container.querySelectorAll<HTMLInputElement>(".crypto-rate-input").forEach((input) => {
       input.value = "";
+      input.dataset.initialValue = "";
       input.removeAttribute("aria-invalid");
     });
     onSave("clear");
