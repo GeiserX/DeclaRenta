@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "fs";
 import { tradeRepublicParser } from "../../src/parsers/trade-republic.js";
 import { coinbaseParser } from "../../src/parsers/coinbase.js";
+import { krakenParser } from "../../src/parsers/kraken.js";
 import { createEmptyStatement, finalizeMergedStatement, mergeStatement } from "../../src/parsers/merge.js";
 import { generateTaxReport } from "../../src/generators/report.js";
 import type { EcbRateMap } from "../../src/types/ecb.js";
@@ -98,6 +99,43 @@ describe("Trade Republic: crypto is keyed by ticker", () => {
     expect(disposals).toHaveLength(1);
     expect(disposals[0]!.costBasisEur.toString()).toBe("900");
     expect(disposals[0]!.gainLossEur.toString()).toBe("50");
+  });
+});
+
+describe("Trade Republic: Nano is keyed by ticker", () => {
+  const NANO_BUY =
+    '"2025-01-10T10:00:00.000Z","2025-01-10","DEFAULT","TRADING","BUY","CRYPTO","Nano","XNO","10.0000000000","1.500000","-15.00","","","EUR","","","","Buy trade Nano, quantity: 10","tx-xno-buy","","","",""';
+  const NANO_SELL =
+    '"2025-06-10T10:00:00.000Z","2025-06-10","DEFAULT","TRADING","SELL","CRYPTO","Nano","XNO","-5.0000000000","2.000000","10.00","","","EUR","","","","Sell trade Nano, quantity: 5","tx-xno-sell","","","",""';
+
+  it("parses Nano rows as symbol XNO with no ISIN", () => {
+    const statement = tradeRepublicParser.parse([HEADER, NANO_BUY, NANO_SELL].join("\n"));
+    const xno = statement.trades.filter((t) => t.assetCategory === "CRYPTO");
+    expect(xno).toHaveLength(2);
+    for (const t of xno) {
+      expect(t.symbol).toBe("XNO");
+      expect(t.isin).toBe("");
+      expect(t.description).toBe("Nano");
+    }
+  });
+
+  it("lets a Kraken NANO sale consume a Trade Republic XNO lot", () => {
+    const tr = tradeRepublicParser.parse([HEADER, NANO_BUY].join("\n"));
+    const kr = krakenParser.parse([
+      '"txid","ordertxid","pair","time","type","ordertype","price","cost","fee","vol","margin","misc","ledgers"',
+      '"TXIDXNO1","ORDERXNO1","NANOEUR","2025-06-10 10:00:00","sell","limit","2.000000","10.000000","0.000000","5.000000","0.0","","LIDXNO1"',
+    ].join("\n"));
+
+    const merged = createEmptyStatement();
+    mergeStatement(merged, tr);
+    mergeStatement(merged, kr);
+    const report = generateTaxReport(finalizeMergedStatement(merged), NO_RATES, 2025);
+
+    expect(report.messages.map((m) => m.id)).not.toContain("fifo.sell_without_lots");
+    const disposals = report.capitalGains.disposals;
+    expect(disposals).toHaveLength(1);
+    expect(disposals[0]!.costBasisEur.toString()).toBe("7.5");
+    expect(disposals[0]!.gainLossEur.toString()).toBe("2.5");
   });
 });
 

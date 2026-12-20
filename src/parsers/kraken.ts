@@ -62,6 +62,9 @@ const KRAKEN_ASSET_MAP: Record<string, string> = {
   XXVN: "XVN",
   XXDG: "DOGE",
   XDG: "DOGE",
+  // Kraken still lists Nano under its pre-2018 ticker; other brokers and the
+  // coin itself use XNO. FIFO pools crypto by ticker, so map NANO to XNO.
+  NANO: "XNO",
   ETH2: "ETH",
   ZEUR: "EUR",
   ZUSD: "USD",
