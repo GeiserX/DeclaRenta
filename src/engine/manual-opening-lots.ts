@@ -2,6 +2,7 @@ import Decimal from "decimal.js";
 import { normalizeDate } from "./dates.js";
 import { normalizeDecimalString } from "./manual-rates.js";
 import { tradeOutOfRange } from "./amount-range.js";
+import { canonicalCryptoSymbol, isCryptoSymbolAlias } from "./crypto-aliases.js";
 import type { Trade } from "../types/ibkr.js";
 import type { ManualOpeningLot } from "../types/tax.js";
 
@@ -15,7 +16,8 @@ export function manualOpeningLotKey(lot: ManualOpeningLotIdentity): string {
   const symbol = lot.symbol.trim().toUpperCase();
   const isin = lot.isin.trim().toUpperCase();
   const conid = (lot.conid ?? "").trim();
-  if (assetCategory === "CRYPTO") return `CRYPTO:${symbol}`;
+  // A lot saved under a coin's old ticker (NANO) belongs to the coin's pool (XNO).
+  if (assetCategory === "CRYPTO") return `CRYPTO:${canonicalCryptoSymbol(symbol)}`;
   if (isin) return isin;
   if (conid) return `${assetCategory}:conid:${conid}`;
   return `${assetCategory}:${symbol}`;
@@ -31,11 +33,14 @@ export function manualOpeningLotKey(lot: ManualOpeningLotIdentity): string {
 export function normalizeManualOpeningLot(lot: ManualOpeningLot): ManualOpeningLot | null {
   const asString = (value: unknown): string => (typeof value === "string" ? value : "");
 
-  const symbol = asString(lot.symbol).trim();
   const description = asString(lot.description).trim();
   const isin = asString(lot.isin).trim().toUpperCase();
   const conid = asString(lot.conid).trim() || undefined;
   const assetCategory = asString(lot.assetCategory).trim().toUpperCase();
+  // FIFO keys a coin on its current ticker: a lot typed or stored as NANO
+  // must cover a sale of XNO. Other assets keep the symbol as typed.
+  const typedSymbol = asString(lot.symbol).trim();
+  const symbol = assetCategory === "CRYPTO" && isCryptoSymbolAlias(typedSymbol) ? canonicalCryptoSymbol(typedSymbol) : typedSymbol;
   const currency = asString(lot.currency).trim().toUpperCase();
   const acquireDate = normalizeDate(asString(lot.acquireDate).trim());
   const quantityRaw = normalizeDecimalString(asString(lot.quantity));

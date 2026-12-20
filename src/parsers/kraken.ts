@@ -15,6 +15,7 @@ import type { Trade, CashTransaction } from "../types/ibkr.js";
 import type { TaxMessage } from "../types/tax.js";
 import { isEcbResolvable, isFiat } from "../engine/ecb.js";
 import { KNOWN_CRYPTO_SYMBOLS } from "./crypto-symbols.js";
+import { CRYPTO_SYMBOL_ALIASES } from "../engine/crypto-aliases.js";
 import {
   parseCsvLine,
   parseNumber,
@@ -41,8 +42,10 @@ import {
 
 /**
  * Kraken's legacy asset codes, the only ones with an X/Z prefix, and their
- * short names. Every other code is the coin's own ticker (DOT, ADA, and also
- * ZETA, ZORA, XAUT, XTZ, whose X or Z is part of the name).
+ * short names, plus the old tickers of renamed coins that Kraken still writes
+ * (NANO for Nano, which is XNO today, from CRYPTO_SYMBOL_ALIASES). Every other
+ * code is the coin's own ticker (DOT, ADA, and also ZETA, ZORA, XAUT, XTZ,
+ * whose X or Z is part of the name).
  */
 const KRAKEN_ASSET_MAP: Record<string, string> = {
   XXBT: "BTC",
@@ -62,9 +65,6 @@ const KRAKEN_ASSET_MAP: Record<string, string> = {
   XXVN: "XVN",
   XXDG: "DOGE",
   XDG: "DOGE",
-  // Kraken still lists Nano under its pre-2018 ticker; other brokers and the
-  // coin itself use XNO. FIFO pools crypto by ticker, so map NANO to XNO.
-  NANO: "XNO",
   ETH2: "ETH",
   ZEUR: "EUR",
   ZUSD: "USD",
@@ -73,6 +73,9 @@ const KRAKEN_ASSET_MAP: Record<string, string> = {
   ZCAD: "CAD",
   ZAUD: "AUD",
   ZKRW: "KRW",
+  // Kraken still lists Nano as NANO, its ticker from 2018 to November 2021;
+  // other brokers and the coin itself use XNO. FIFO pools crypto by ticker.
+  ...CRYPTO_SYMBOL_ALIASES,
 };
 
 /** Kraken's legacy code as its short name; any other code as written. */

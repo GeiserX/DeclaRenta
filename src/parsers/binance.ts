@@ -17,6 +17,7 @@ import type { ManualRateQuote, TaxMessage } from "../types/tax.js";
 import { isFiat, isEcbResolvable } from "../engine/ecb.js";
 import { parseCsvLine, stripBom, timeOfDay, toFiniteDecimal, markUndatedTrades, dropUndatedCash, tradeQuantityUnknownMessages, unreadableCell, unreadableTrade, toFiniteDecimalString } from "./csv-utils.js";
 import { KNOWN_CRYPTO_SYMBOLS } from "./crypto-symbols.js";
+import { canonicalizeCryptoSymbols } from "../engine/crypto-aliases.js";
 
 // ---------------------------------------------------------------------------
 // Header detection
@@ -1846,6 +1847,9 @@ export const binanceParser: BrokerParser = {
       throw new Error("Binance CSV: fichero vacío o sin datos");
     }
 
-    return txIdx >= 0 && tradeIdx < 0 ? parseBinanceTxCsv(lines) : parseBinanceCsv(lines);
+    // Older exports write Nano as NANO (NANOEUR, Coin NANO): rename it to XNO
+    // once the rows are read, so the cells are still matched against the coin
+    // as the file writes it ("10NANO") and the lots pool with other brokers.
+    return canonicalizeCryptoSymbols(txIdx >= 0 && tradeIdx < 0 ? parseBinanceTxCsv(lines) : parseBinanceCsv(lines));
   },
 };

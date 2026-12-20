@@ -286,7 +286,11 @@ function collectStoredOpeningLotIssues(): ManualOpeningLotIssue[] {
 function storedRateFor(currency: string, date: string): string {
   const norm = normalizeManualQuote({ currency, date, eurPerUnit: "1" });
   const key = norm ?? { currency: currency.toUpperCase(), date };
-  const hit = readStored().find((e) => e.currency === key.currency && e.date === key.date);
+  const stored = readStored();
+  // A price saved under a coin's old ticker (NANO) still values it (XNO), and
+  // the panel shows it unless a price for the current ticker exists.
+  const hit = stored.find((e) => e.currency === key.currency && e.date === key.date) ??
+    stored.find((e) => e.date === key.date && normalizeManualQuote({ ...e, eurPerUnit: "1" })?.currency === key.currency);
   return hit?.eurPerUnit ?? "";
 }
 

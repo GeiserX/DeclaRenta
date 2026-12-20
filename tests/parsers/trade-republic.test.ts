@@ -137,6 +137,25 @@ describe("Trade Republic: Nano is keyed by ticker", () => {
     expect(disposals[0]!.costBasisEur.toString()).toBe("7.5");
     expect(disposals[0]!.gainLossEur.toString()).toBe("2.5");
   });
+
+  it("blocks a Kraken NANO loss when Trade Republic rebuys XNO within a year (art. 33.5.e)", () => {
+    const REBUY =
+      '"2025-07-10T10:00:00.000Z","2025-07-10","DEFAULT","TRADING","BUY","CRYPTO","Nano","XNO","5.0000000000","1.000000","-5.00","","","EUR","","","","Buy trade Nano, quantity: 5","tx-xno-rebuy","","","",""';
+    const tr = tradeRepublicParser.parse([HEADER, NANO_BUY, REBUY].join("\n"));
+    const kr = krakenParser.parse([
+      '"txid","ordertxid","pair","time","type","ordertype","price","cost","fee","vol","margin","misc","ledgers"',
+      '"TXIDXNO2","ORDERXNO2","NANOEUR","2025-06-10 10:00:00","sell","limit","1.000000","5.000000","0.000000","5.000000","0.0","","LIDXNO2"',
+    ].join("\n"));
+
+    const merged = createEmptyStatement();
+    mergeStatement(merged, tr);
+    mergeStatement(merged, kr);
+    const report = generateTaxReport(finalizeMergedStatement(merged), NO_RATES, 2025);
+
+    const sale = report.capitalGains.disposals.find((d) => d.sellDate.replace(/-/g, "") === "20250610")!;
+    expect(sale.gainLossEur.toString()).toBe("-2.5");
+    expect(sale.blockedLossEur.toString()).toBe("2.5");
+  });
 });
 
 // TR converts a foreign dividend and credits EUR, so the taxpayer never holds
