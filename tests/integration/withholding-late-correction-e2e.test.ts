@@ -139,8 +139,8 @@ describe("issue #438 — a correction posted next year for an earlier year's wit
     const r = generateTaxReport(merged(y2025), rates, 2025);
     const m = r.messages.find((x) => x.id === MSG_ID)!;
     const fill = (s: string) => s.replace(/\{\{(\w+)\}\}/g, (_x, k: string) => m.context![k]!);
-    expect(m.message).toBe(fill(es[MSG_ID as keyof typeof es] as string));
-    expect(m.hint).toBe(fill(es[`${MSG_ID}.hint` as keyof typeof es] as string));
+    expect(m.message).toBe(fill(es[MSG_ID as keyof typeof es]));
+    expect(m.hint).toBe(fill(es[`${MSG_ID}.hint` as keyof typeof es]));
   });
 
   it("no warning when the late correction raises the withholding", () => {
@@ -370,8 +370,8 @@ describe("issue #438 — the prior-year warning names the box the withholding we
     const r = generateTaxReport(merged(t2025), rates, 2025);
     const m = r.messages.find((x) => x.id === SPANISH_ID)!;
     const fill = (s: string) => s.replace(/\{\{(\w+)\}\}/g, (_x, k: string) => m.context![k]!);
-    expect(m.message).toBe(fill(es[SPANISH_ID as keyof typeof es] as string));
-    expect(m.hint).toBe(fill(es[`${SPANISH_ID}.hint` as keyof typeof es] as string));
+    expect(m.message).toBe(fill(es[SPANISH_ID as keyof typeof es]));
+    expect(m.hint).toBe(fill(es[`${SPANISH_ID}.hint` as keyof typeof es]));
   });
 });
 
@@ -684,7 +684,7 @@ describe("issue #467 — a refund dated more than 7 days from its dividend", () 
     const r = generateTaxReport(merged(statement([msft("Withholding Tax", "10", "20250701")])), rates, 2025);
     const m = unjoined(r)!;
     const fill = (s: string) => s.replace(/\{\{(\w+)\}\}/g, (_x, k: string) => m.context![k]!);
-    expect(m.message).toBe(fill(es[UNJOINED_ID as keyof typeof es] as string));
-    expect(m.hint).toBe(fill(es[`${UNJOINED_ID}.hint` as keyof typeof es] as string));
+    expect(m.message).toBe(fill(es[UNJOINED_ID as keyof typeof es]));
+    expect(m.hint).toBe(fill(es[`${UNJOINED_ID}.hint` as keyof typeof es]));
   });
 });
