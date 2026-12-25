@@ -36,6 +36,12 @@ import Decimal from "decimal.js";
 import type { CashTransaction } from "../types/ibkr.js";
 import { normalizeDate } from "./dates.js";
 
+const isDividendType = (type: CashTransaction["type"]): boolean =>
+  type === "Dividends" || type === "Payment In Lieu Of Dividends";
+
+const sameBroker = (a: CashTransaction, b: CashTransaction): boolean =>
+  !a.brokerSource || !b.brokerSource || a.brokerSource === b.brokerSource;
+
 /**
  * Cancel exact opposite-sign reversal pairs in a cash-transaction stream.
  *
@@ -45,13 +51,15 @@ import { normalizeDate } from "./dates.js";
  * reversal annihilates one same-magnitude movement of the opposite sign),
  * preserving the original order of every surviving row (the dividend matcher
  * relies on index order for its lowest-index tie-break, so order must be
- * stable).
+ * stable). When inline `Withholding Tax` rows carry `dividendTransactionID`
+ * (issue #496), cancellation keeps surviving linked dividend/withholding pairs
+ * intact rather than cancelling the linked dividend and orphaning its tax.
  *
  * Pure: returns a new array; never mutates the input.
  */
 export function collapseCorrections(transactions: CashTransaction[]): CashTransaction[] {
   // Bucket original indices by the reversal-pair key, split by sign.
-  const groups = new Map<string, { positives: number[]; negatives: number[] }>();
+  const groups = new Map<string, { type: CashTransaction["type"]; positives: number[]; negatives: number[] }>();
 
   transactions.forEach((tx, index) => {
     const amount = new Decimal(tx.amount);
@@ -66,22 +74,98 @@ export function collapseCorrections(transactions: CashTransaction[]): CashTransa
     // the currency pool (PR #445 review).
     const scope = `${tx.brokerSource ?? ""}|${tx.brokerConvertedToBase === true ? "converted" : ""}`;
     const key = `${tx.type}|${security}|${tx.currency}|${normalizeDate(tx.dateTime)}|${amount.abs().toString()}|${scope}`;
-    const group = groups.get(key) ?? { positives: [], negatives: [] };
+    const group = groups.get(key) ?? { type: tx.type, positives: [], negatives: [] };
     if (amount.isPositive()) group.positives.push(index);
     else group.negatives.push(index);
     groups.set(key, group);
   });
+
+  // Positive dividends in a group where every positive is cancelled (no choice
+  // of survivor). A linked withholding pointing to one of those dividends
+  // cancels ahead of a sibling withholding whose parent dividend survives.
+  const definitelyCancelledById = new Map<string, CashTransaction[]>();
+  for (const { type, positives, negatives } of groups.values()) {
+    if (!isDividendType(type) || positives.length === 0 || negatives.length < positives.length) continue;
+    for (const idx of positives) {
+      const div = transactions[idx]!;
+      if (!div.transactionID) continue;
+      const list = definitelyCancelledById.get(div.transactionID);
+      if (list) list.push(div);
+      else definitelyCancelledById.set(div.transactionID, [div]);
+    }
+  }
 
   // Mark min(pos,neg) pairs per group as cancelled, taking the HIGHEST indices
   // on each side first. This preserves the EARLIEST (original) rows — both the
   // intuitive outcome ("the duplicate and its reversal cancel, the original
   // survives") and the one the dividend matcher's lowest-index tie-break expects.
   const cancelled = new Set<number>();
-  for (const { positives, negatives } of groups.values()) {
+
+  // Step 1: cancel non-dividend groups (including Withholding Tax) first so we
+  // know which linked withholdings survive when choosing dividend survivors.
+  for (const { type, positives, negatives } of groups.values()) {
+    if (isDividendType(type)) continue;
     const pairs = Math.min(positives.length, negatives.length);
+    if (pairs === 0) continue;
     for (let i = 0; i < pairs; i++) {
       cancelled.add(positives[positives.length - 1 - i]!);
+    }
+    if (type === "Withholding Tax" && definitelyCancelledById.size > 0 && negatives.length > pairs) {
+      const deadParent: number[] = [];
+      const liveParent: number[] = [];
+      for (const idx of negatives) {
+        const w = transactions[idx]!;
+        const dead = w.dividendTransactionID
+          ? (definitelyCancelledById.get(w.dividendTransactionID) ?? []).some((div) => sameBroker(w, div))
+          : false;
+        if (dead) deadParent.push(idx);
+        else liveParent.push(idx);
+      }
+      const order = [...deadParent.reverse(), ...liveParent.reverse()];
+      for (let i = 0; i < pairs; i++) cancelled.add(order[i]!);
+    } else {
+      for (let i = 0; i < pairs; i++) {
+        cancelled.add(negatives[negatives.length - 1 - i]!);
+      }
+    }
+  }
+
+  // Collect surviving linked withholdings so a dividend group with multiple
+  // positives cancels unlinked positives ahead of one whose linked withholding
+  // survived (e.g. same-day reversal + rebooking with a different tax amount).
+  const survivingLinkedById = new Map<string, CashTransaction[]>();
+  transactions.forEach((tx, index) => {
+    if (cancelled.has(index) || tx.type !== "Withholding Tax" || !tx.dividendTransactionID) return;
+    const list = survivingLinkedById.get(tx.dividendTransactionID);
+    if (list) list.push(tx);
+    else survivingLinkedById.set(tx.dividendTransactionID, [tx]);
+  });
+
+  // Step 2: cancel dividend groups.
+  for (const { type, positives, negatives } of groups.values()) {
+    if (!isDividendType(type)) continue;
+    const pairs = Math.min(positives.length, negatives.length);
+    if (pairs === 0) continue;
+    for (let i = 0; i < pairs; i++) {
       cancelled.add(negatives[negatives.length - 1 - i]!);
+    }
+    if (survivingLinkedById.size > 0 && positives.length > pairs) {
+      const unlinked: number[] = [];
+      const linked: number[] = [];
+      for (const idx of positives) {
+        const div = transactions[idx]!;
+        const hasLink = div.transactionID
+          ? (survivingLinkedById.get(div.transactionID) ?? []).some((w) => sameBroker(w, div))
+          : false;
+        if (hasLink) linked.push(idx);
+        else unlinked.push(idx);
+      }
+      const order = [...unlinked.reverse(), ...linked.reverse()];
+      for (let i = 0; i < pairs; i++) cancelled.add(order[i]!);
+    } else {
+      for (let i = 0; i < pairs; i++) {
+        cancelled.add(positives[positives.length - 1 - i]!);
+      }
     }
   }
 

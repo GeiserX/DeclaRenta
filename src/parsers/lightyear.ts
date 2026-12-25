@@ -48,6 +48,7 @@ import {
   cashRowsUnidentifiedMessages,
   cashIncomeRowText,
   cashIncomeAmountUnreadableMessages,
+  uniqueDividendId,
 } from "./csv-utils.js";
 
 
@@ -144,6 +145,7 @@ function parseLightyearCsv(lines: string[]): Statement {
 
   const trades: Trade[] = [];
   const cashTransactions: CashTransaction[] = [];
+  const seenDividendIds = new Set<string>();
 
   // Pre-scan: Lightyear writes a conversion as a pair of rows with the same
   // timestamp, one leg per currency. The EUR leg's |Net Amt.| is the real
@@ -356,19 +358,23 @@ function parseLightyearCsv(lines: string[]): Statement {
       // security in reach. Its tax alone is booked below, as IBKR writes it,
       // so the report joins it to a dividend of its ISIN within 7 days or
       // leaves it out (#467).
-      if (!grossDec.isZero()) cashTransactions.push({
-        transactionID: `lightyear-${txType}-${reference || `${tradeDate}-${security}-${i}`}`,
-        accountId: "",
-        symbol: security,
-        description: `${txType === "distribution" ? "Distribution" : "Dividend"} - ${security}`,
-        isin,
-        currency,
-        dateTime: tradeDate,
-        settleDate: tradeDate,
-        amount: grossDec.toString(),
-        fxRateToBase: "1",
-        type: "Dividends",
-      });
+      let divId: string | undefined;
+      if (!grossDec.isZero()) {
+        divId = uniqueDividendId(seenDividendIds, `lightyear-${txType}-${reference || `${tradeDate}-${security}-${i}`}`);
+        cashTransactions.push({
+          transactionID: divId,
+          accountId: "",
+          symbol: security,
+          description: `${txType === "distribution" ? "Distribution" : "Dividend"} - ${security}`,
+          isin,
+          currency,
+          dateTime: tradeDate,
+          settleDate: tradeDate,
+          amount: grossDec.toString(),
+          fxRateToBase: "1",
+          type: "Dividends",
+        });
+      }
 
       // Withholding tax (if present). Lightyear writes it positive, with
       // Net = Gross − Fee − Tax. A negative Tax Amt. gives withholding back (a
@@ -415,6 +421,7 @@ function parseLightyearCsv(lines: string[]): Statement {
           amount: withheld ? taxDec.abs().neg().toString() : taxDec.abs().toString(),
           fxRateToBase: "1",
           type: "Withholding Tax",
+          ...(divId && withheld ? { dividendTransactionID: divId } : {}),
         });
       }
       continue;

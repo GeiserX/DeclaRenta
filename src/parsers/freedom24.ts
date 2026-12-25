@@ -430,8 +430,9 @@ function parseFreedom24(input: string): Statement {
     const isinCountry = isin.length >= 2 ? isin.slice(0, 2).toUpperCase() : "";
 
     // Dividend entry
+    const divId = `freedom24-div-${tradeDate}-${isin}-${i}`;
     cashTransactions.push({
-      transactionID: `freedom24-div-${tradeDate}-${isin}-${i}`,
+      transactionID: divId,
       accountId: "",
       symbol,
       // The cast JSON may carry a number or an object: the engine reads the
@@ -449,6 +450,7 @@ function parseFreedom24(input: string): Statement {
     // Withholding tax (if present and usable)
     const taxDec = toFiniteDecimal(taxAmount);
     if (!taxUnreadable && !taxDec.isZero()) {
+      const amountDec = new Decimal(amount);
       cashTransactions.push({
         transactionID: `freedom24-wht-${tradeDate}-${isin}-${i}`,
         accountId: "",
@@ -462,9 +464,10 @@ function parseFreedom24(input: string): Statement {
         // whatever sign the file gives its tax_amount: booked as withheld, a
         // fully reversed Spanish dividend kept 38 € in box 0597 on 0 € of
         // income (#467). Any other dividend books it as withheld.
-        amount: (new Decimal(amount).isNegative() ? taxDec.abs() : taxDec.abs().neg()).toString(),
+        amount: (amountDec.isNegative() ? taxDec.abs() : taxDec.abs().neg()).toString(),
         fxRateToBase: "1",
         type: "Withholding Tax",
+        ...(amountDec.greaterThan(0) ? { dividendTransactionID: divId } : {}),
       });
     }
   }
