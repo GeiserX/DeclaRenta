@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import Decimal from "decimal.js";
-import { calculateDividends, matchWithholdings } from "../../src/engine/dividends.js";
+import { calculateDividends, matchWithholdings, withholdingsInReach } from "../../src/engine/dividends.js";
 import type { CashTransaction } from "../../src/types/ibkr.js";
 import type { EcbRateMap } from "../../src/types/ecb.js";
 
@@ -1107,5 +1107,134 @@ describe("withholding corrections stay at their own broker (issue #438 review)",
       rr,
     );
     expect(show(entries)).toEqual(["2025-03-03:0.00", "2025-03-10:0.00"]);
+  });
+});
+
+describe("explicit parent-dividend link via dividendTransactionID (issue #496)", () => {
+  const rates = makeRateMap({
+    "2025-12-30": { GBP: "1.20", USD: "0.90" },
+    "2026-01-02": { GBP: "1.20", USD: "0.90" },
+    "2026-01-05": { GBP: "1.20", USD: "0.90" },
+    "2026-01-20": { GBP: "1.20", USD: "0.90" },
+  });
+
+  it("pairs a linked withholding with its own dividend instead of an earlier untaxed dividend within 7 days", () => {
+    const entries = calculateDividends(
+      [
+        makeCashTx({ transactionID: "d1", dateTime: "20251230", currency: "GBP", amount: "10", type: "Dividends" }),
+        makeCashTx({ transactionID: "d2", dateTime: "20260102", currency: "GBP", amount: "20", type: "Dividends" }),
+        makeCashTx({ transactionID: "w2", dateTime: "20260102", currency: "GBP", amount: "-5", type: "Withholding Tax", dividendTransactionID: "d2" }),
+      ],
+      rates,
+    );
+    expect(entries.map((e) => [e.payDate, e.withholdingTaxEur.toFixed(2)])).toEqual([
+      ["2025-12-30", "0.00"],
+      ["2026-01-02", "6.00"],
+    ]);
+  });
+
+  it("matches a linked cross-currency withholding on a ticker-only (blank ISIN) dividend", () => {
+    const entries = calculateDividends(
+      [
+        makeCashTx({ transactionID: "d1", isin: "", symbol: "RI", dateTime: "20260102", currency: "GBP", amount: "10", type: "Dividends" }),
+        makeCashTx({ transactionID: "d2", isin: "", symbol: "RI", dateTime: "20260105", currency: "GBP", amount: "15", type: "Dividends" }),
+        makeCashTx({ transactionID: "w2", isin: "", symbol: "RI", dateTime: "20260105", currency: "EUR", amount: "-5", type: "Withholding Tax", dividendTransactionID: "d2" }),
+      ],
+      rates,
+    );
+    expect(entries.map((e) => [e.payDate, e.withholdingTaxEur.toFixed(2)])).toEqual([
+      ["2026-01-02", "0.00"],
+      ["2026-01-05", "5.00"],
+    ]);
+  });
+
+  it("does NOT fall back to 7-day proximity when a linked withholding's parent dividend is missing, cancelled, a reversal, or at another broker", () => {
+    const sibling = makeCashTx({ transactionID: "d1", dateTime: "20260102", currency: "EUR", amount: "10", type: "Dividends", brokerSource: "BrokerA" });
+
+    // Missing parent
+    const missing = calculateDividends(
+      [
+        sibling,
+        makeCashTx({ transactionID: "w-miss", dateTime: "20260102", currency: "EUR", amount: "-3", type: "Withholding Tax", brokerSource: "BrokerA", dividendTransactionID: "does-not-exist" }),
+      ],
+      rates,
+    );
+    expect(missing[0]!.withholdingTaxEur.toFixed(2)).toBe("0.00");
+
+    // Cancelled parent (passed via cancelledDividends)
+    const cancelled = makeCashTx({ transactionID: "d2", dateTime: "20260105", currency: "EUR", amount: "10", type: "Dividends", brokerSource: "BrokerA" });
+    const wCancelled = makeCashTx({ transactionID: "w2", dateTime: "20260105", currency: "EUR", amount: "-3", type: "Withholding Tax", brokerSource: "BrokerA", dividendTransactionID: "d2" });
+    const matchCancelled = matchWithholdings([sibling, cancelled, wCancelled], new Set([cancelled]));
+    expect(matchCancelled.pair).toEqual([-1, -1]);
+    expect(matchCancelled.parts).toEqual([[], []]);
+
+    // Reversal (negative) parent
+    const rev = makeCashTx({ transactionID: "d-rev", dateTime: "20260105", currency: "EUR", amount: "-10", type: "Dividends", brokerSource: "BrokerA" });
+    const wRev = makeCashTx({ transactionID: "w-rev", dateTime: "20260105", currency: "EUR", amount: "-3", type: "Withholding Tax", brokerSource: "BrokerA", dividendTransactionID: "d-rev" });
+    expect(matchWithholdings([sibling, rev, wRev]).pair).toEqual([-1, -1]);
+
+    // Different broker
+    const otherBrokerDiv = makeCashTx({ transactionID: "d-other", dateTime: "20260105", currency: "EUR", amount: "10", type: "Dividends", brokerSource: "BrokerB" });
+    const wOther = makeCashTx({ transactionID: "w-other", dateTime: "20260105", currency: "EUR", amount: "-3", type: "Withholding Tax", brokerSource: "BrokerA", dividendTransactionID: "d-other" });
+    expect(matchWithholdings([sibling, otherBrokerDiv, wOther]).pair).toEqual([-1, -1]);
+  });
+
+  it("pairs linked rows before unlinked proximity rows so unlinked tax matches the remaining dividend in either order", () => {
+    const dUnlinked = makeCashTx({ transactionID: "d1", dateTime: "20260102", currency: "EUR", amount: "10", type: "Dividends" });
+    const dLinked = makeCashTx({ transactionID: "d2", dateTime: "20260105", currency: "EUR", amount: "20", type: "Dividends" });
+    const wLinked = makeCashTx({ transactionID: "w2", dateTime: "20260105", currency: "EUR", amount: "-3", type: "Withholding Tax", dividendTransactionID: "d2" });
+    const wUnlinked = makeCashTx({ transactionID: "w1", dateTime: "20260102", currency: "EUR", amount: "-5", type: "Withholding Tax" });
+
+    for (const order of [
+      [dUnlinked, dLinked, wLinked, wUnlinked],
+      [dUnlinked, wLinked, dLinked, wUnlinked],
+      [dLinked, dUnlinked, wUnlinked, wLinked],
+    ]) {
+      const entries = calculateDividends(order, rates);
+      const byDate = new Map(entries.map((e) => [e.payDate, e.withholdingTaxEur.toFixed(2)]));
+      expect(byDate.get("2026-01-02")).toBe("5.00");
+      expect(byDate.get("2026-01-05")).toBe("3.00");
+    }
+  });
+
+  it("allows an unlinked refund to reduce a dividend whose pair was linked via dividendTransactionID", () => {
+    const entries = calculateDividends(
+      [
+        makeCashTx({ transactionID: "d1", dateTime: "20260102", currency: "EUR", amount: "20", type: "Dividends" }),
+        makeCashTx({ transactionID: "w1", dateTime: "20260102", currency: "EUR", amount: "-5", type: "Withholding Tax", dividendTransactionID: "d1" }),
+        makeCashTx({ transactionID: "r1", dateTime: "20260105", currency: "EUR", amount: "2", type: "Withholding Tax" }),
+      ],
+      rates,
+    );
+    expect(entries[0]!.withholdingTaxEur.toFixed(2)).toBe("3.00");
+  });
+
+  it("applies an explicitly linked refund only to its parent dividend, never moved by makeRoom, with excess in unjoined", () => {
+    const d1 = makeCashTx({ transactionID: "d1", dateTime: "20260102", currency: "EUR", amount: "20", type: "Dividends" });
+    const w1 = makeCashTx({ transactionID: "w1", dateTime: "20260102", currency: "EUR", amount: "-5", type: "Withholding Tax", dividendTransactionID: "d1" });
+    const d2 = makeCashTx({ transactionID: "d2", dateTime: "20260105", currency: "EUR", amount: "20", type: "Dividends" });
+    const w2 = makeCashTx({ transactionID: "w2", dateTime: "20260105", currency: "EUR", amount: "-5", type: "Withholding Tax", dividendTransactionID: "d2" });
+    // Linked refund of 7 on d1 (which only withheld 5) -> takes 5 from d1, leaves 2 unjoined (does NOT spill onto d2).
+    const rLinked = makeCashTx({ transactionID: "r1", dateTime: "20260105", currency: "EUR", amount: "7", type: "Withholding Tax", dividendTransactionID: "d1" });
+    const unjoined: string[] = [];
+    const entries = calculateDividends([d1, w1, d2, w2, rLinked], rates, {
+      onUnjoinedRefund: (w, amt) => unjoined.push(`${w.transactionID}:${amt.toFixed(2)}`),
+    });
+    expect(entries.map((e) => [e.payDate, e.withholdingTaxEur.toFixed(2)])).toEqual([
+      ["2026-01-02", "0.00"],
+      ["2026-01-05", "5.00"],
+    ]);
+    expect(unjoined).toEqual(["r1:2.00"]);
+  });
+
+  it("withholdingsInReach excludes an excluded dividend's linked withholding without stripping a kept sibling's linked withholding", () => {
+    const excluded = makeCashTx({ transactionID: "d1", dateTime: "20260102", currency: "EUR", amount: "100", type: "Dividends" });
+    const wExcluded = makeCashTx({ transactionID: "w1", dateTime: "20260120", currency: "USD", amount: "-5", type: "Withholding Tax", dividendTransactionID: "d1" });
+    const kept = makeCashTx({ transactionID: "d2", dateTime: "20260105", currency: "EUR", amount: "100", type: "Dividends" });
+    const wKept = makeCashTx({ transactionID: "w2", dateTime: "20260105", currency: "EUR", amount: "-3", type: "Withholding Tax", dividendTransactionID: "d2" });
+    const wUnlinked = makeCashTx({ transactionID: "w3", dateTime: "20260103", currency: "EUR", amount: "-2", type: "Withholding Tax" });
+
+    const reach = withholdingsInReach([excluded, wExcluded, kept, wKept, wUnlinked], new Set([excluded]));
+    expect(reach.map((w) => w.transactionID)).toEqual(["w1", "w3"]);
   });
 });

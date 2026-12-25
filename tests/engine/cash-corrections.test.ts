@@ -207,3 +207,57 @@ describe("calculateDividends with collapsed corrections (Giovanni's full DEGIRO 
     expect(total.toFixed(2)).toBe("19.00");
   });
 });
+
+describe("collapseCorrections with explicit dividendTransactionID links (issue #496)", () => {
+  const rates = makeRateMap({ "2025-06-10": { EUR: "1" } });
+
+  it("same-day reversal + rebooking with a different tax keeps the rebooked dividend linked to its surviving withholding", () => {
+    const raw: CashTransaction[] = [
+      makeCashTx({ transactionID: "d1", amount: "100", type: "Dividends" }),
+      makeCashTx({ transactionID: "w1", amount: "-15", type: "Withholding Tax", dividendTransactionID: "d1" }),
+      makeCashTx({ transactionID: "d2", amount: "-100", type: "Dividends" }),
+      makeCashTx({ transactionID: "w2", amount: "15", type: "Withholding Tax" }),
+      makeCashTx({ transactionID: "d3", amount: "100", type: "Dividends" }),
+      makeCashTx({ transactionID: "w3", amount: "-20", type: "Withholding Tax", dividendTransactionID: "d3" }),
+    ];
+    const collapsed = collapseCorrections(raw);
+    expect(collapsed.map((t) => t.transactionID)).toEqual(["d3", "w3"]);
+    const entries = calculateDividends(collapsed, rates);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.grossAmountEur.toFixed(2)).toBe("100.00");
+    expect(entries[0]!.withholdingTaxEur.toFixed(2)).toBe("20.00");
+  });
+
+  it("same-day duplicate + reversal with identical tax keeps the earliest linked pair intact", () => {
+    const raw: CashTransaction[] = [
+      makeCashTx({ transactionID: "d1", amount: "100", type: "Dividends" }),
+      makeCashTx({ transactionID: "w1", amount: "-19", type: "Withholding Tax", dividendTransactionID: "d1" }),
+      makeCashTx({ transactionID: "d2", amount: "100", type: "Dividends" }),
+      makeCashTx({ transactionID: "w2", amount: "-19", type: "Withholding Tax", dividendTransactionID: "d2" }),
+      makeCashTx({ transactionID: "d3", amount: "-100", type: "Dividends" }),
+      makeCashTx({ transactionID: "w3", amount: "19", type: "Withholding Tax" }),
+    ];
+    const collapsed = collapseCorrections(raw);
+    expect(collapsed.map((t) => t.transactionID)).toEqual(["d1", "w1"]);
+    const entries = calculateDividends(collapsed, rates);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.withholdingTaxEur.toFixed(2)).toBe("19.00");
+  });
+
+  it("same-day reversal of one dividend cancels its own linked withholding ahead of a different-amount sibling's identical-amount withholding", () => {
+    const raw: CashTransaction[] = [
+      makeCashTx({ transactionID: "d1", amount: "100", type: "Dividends" }),
+      makeCashTx({ transactionID: "w1", amount: "-15", type: "Withholding Tax", dividendTransactionID: "d1" }),
+      makeCashTx({ transactionID: "d2", amount: "50", type: "Dividends" }),
+      makeCashTx({ transactionID: "w2", amount: "-15", type: "Withholding Tax", dividendTransactionID: "d2" }),
+      makeCashTx({ transactionID: "d3", amount: "-100", type: "Dividends" }),
+      makeCashTx({ transactionID: "w3", amount: "15", type: "Withholding Tax" }),
+    ];
+    const collapsed = collapseCorrections(raw);
+    expect(collapsed.map((t) => t.transactionID)).toEqual(["d2", "w2"]);
+    const entries = calculateDividends(collapsed, rates);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.grossAmountEur.toFixed(2)).toBe("50.00");
+    expect(entries[0]!.withholdingTaxEur.toFixed(2)).toBe("15.00");
+  });
+});

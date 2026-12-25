@@ -360,8 +360,10 @@ function parseScalableCsv(lines: string[], delimiter: string): Statement {
         zeroDividendRefund.push(cashIncomeRowText((fields[cols.type] ?? "").trim(), `${description || "—"} (${isin})`, currency || "EUR", tradeDate,
           [unreadableCell(headers[cols.amount] ?? "amount", fields[cols.amount]), unreadableCell(headers[cols.tax] ?? "tax", fields[cols.tax])]));
       }
-      if (!(zeroAmount && taxNum !== 0)) cashTransactions.push({
-        transactionID: `scalable-${tradeDate}-${isin}-${i}`,
+      const emitDividend = !(zeroAmount && taxNum !== 0);
+      const divId = `scalable-${tradeDate}-${isin}-${i}`;
+      if (emitDividend) cashTransactions.push({
+        transactionID: divId,
         accountId: "",
         symbol: description,
         description: `${isinCountry} ${type} - ${description}`,
@@ -376,6 +378,7 @@ function parseScalableCsv(lines: string[], delimiter: string): Statement {
 
       // If there's a tax amount, add withholding
       if (taxNum !== 0) {
+        const isRefundRow = reversal || zeroRefund;
         cashTransactions.push({
           transactionID: `scalable-tax-${tradeDate}-${isin}-${i}`,
           accountId: "",
@@ -385,9 +388,10 @@ function parseScalableCsv(lines: string[], delimiter: string): Statement {
           currency: currency || "EUR",
           dateTime: tradeDate,
           settleDate: tradeDate,
-          amount: reversal || zeroRefund ? new Decimal(tax).abs().toString() : new Decimal(tax).abs().neg().toString(),
+          amount: isRefundRow ? new Decimal(tax).abs().toString() : new Decimal(tax).abs().neg().toString(),
           fxRateToBase: "1",
           type: "Withholding Tax",
+          ...(emitDividend && !isRefundRow ? { dividendTransactionID: divId } : {}),
         });
       }
       continue;

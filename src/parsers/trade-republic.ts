@@ -14,7 +14,7 @@
 import type { BrokerParser, Statement } from "../types/broker.js";
 import type { Trade, CashTransaction, AssetCategory } from "../types/ibkr.js";
 import type { TaxMessage } from "../types/tax.js";
-import { parseCsvLine, parseNumber, toFiniteDecimal, toFiniteDecimalString, stripBom, findColumn, quantityUnknownTrade, quantityUnreadable, tradeQuantityUnknownMessages, unreadableTrade, unreadableCell, corporateActionTrade, markUndatedTrades, dropUndatedCash, cashIncomeRowText, cashIncomeAmountUnreadableMessages } from "./csv-utils.js";
+import { parseCsvLine, parseNumber, toFiniteDecimal, toFiniteDecimalString, stripBom, findColumn, quantityUnknownTrade, quantityUnreadable, tradeQuantityUnknownMessages, unreadableTrade, unreadableCell, corporateActionTrade, markUndatedTrades, dropUndatedCash, cashIncomeRowText, cashIncomeAmountUnreadableMessages, uniqueDividendId } from "./csv-utils.js";
 import Decimal from "decimal.js";
 import { normalizeDate } from "../engine/dates.js";
 
@@ -128,6 +128,7 @@ function parseTrCsv(lines: string[]): Statement {
 
   const trades: Trade[] = [];
   const cashTransactions: CashTransaction[] = [];
+  const seenDividendIds = new Set<string>();
   // Rows that move securities without a trade (mergers, free shares, transfers
   // in). They are not imported, so the user is told which ISINs to review.
   const corporateActionIsins = new Set<string>();
@@ -378,7 +379,7 @@ function parseTrCsv(lines: string[]): Statement {
         unreadableTax.push(taxRow());
         continue;
       }
-      const pushWithholding = (amount: string): void => {
+      const pushWithholding = (amount: string, dividendTransactionID?: string): void => {
         cashTransactions.push({
           transactionID: txId ? `${txId}-wht` : `tr-div-wht-${tradeDate}-${symbol}-${i}`,
           accountId: "",
@@ -391,6 +392,7 @@ function parseTrCsv(lines: string[]): Statement {
           amount,
           fxRateToBase: "1",
           type: "Withholding Tax",
+          ...(dividendTransactionID ? { dividendTransactionID } : {}),
         });
       };
       // A written zero with a tax is no dividend: TR writes a dividend's tax
@@ -415,8 +417,9 @@ function parseTrCsv(lines: string[]): Statement {
         continue;
       }
 
+      const divId = uniqueDividendId(seenDividendIds, txId || `tr-div-${tradeDate}-${symbol}-${i}`);
       cashTransactions.push({
-        transactionID: txId || `tr-div-${tradeDate}-${symbol}-${i}`,
+        transactionID: divId,
         accountId: "",
         symbol: name,
         description: `${isinCountry} Dividend - ${name}`,
@@ -434,7 +437,8 @@ function parseTrCsv(lines: string[]): Statement {
       // Withholding tax (if present). A positive dividend's tax is withheld
       // whatever its sign (TR writes "-0.07"); a reversal's is refunded.
       if (!taxDec.isZero()) {
-        pushWithholding(reversal ? taxDec.abs().toString() : taxDec.isNegative() ? taxStr : taxDec.neg().toString());
+        const whtAmount = reversal ? taxDec.abs().toString() : taxDec.isNegative() ? taxStr : taxDec.neg().toString();
+        pushWithholding(whtAmount, !reversal && !new Decimal(bookAmount).isZero() ? divId : undefined);
       }
       continue;
     }
