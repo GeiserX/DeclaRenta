@@ -1,6 +1,6 @@
 ---
 title: "Modelos fiscales, doble imposición y motor FIFO"
-description: "Cómo se calculan el Modelo 100, 720, 721 y D-6, la deducción por doble imposición, la compensación de pérdidas a 4 años, opciones, futuros y CFDs."
+description: "Qué prepara DeclaRenta: Modelo 100, fichero del 720, revisión del 721 y guía del D-6. Doble imposición, pérdidas a 4 años, opciones, futuros y CFDs."
 ---
 
 # Modelos fiscales y motor fiscal

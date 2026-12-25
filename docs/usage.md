@@ -1,6 +1,6 @@
 ---
 title: "Uso de la web, guía de Renta Web y comandos CLI"
-description: "Todos los comandos y opciones de la CLI (convert, modelo720 y d6), funciones de la interfaz web y la guía paso a paso para rellenar Renta Web."
+description: "Comandos de la CLI (convert, modelo720 y d6) con sus opciones principales, funciones de la interfaz web y guía paso a paso para rellenar Renta Web."
 ---
 
 # Uso
