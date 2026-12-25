@@ -1,3 +1,8 @@
+---
+title: "Preguntas frecuentes sobre renta de brokers extranjeros"
+description: "Respuestas sobre privacidad en el navegador, tipos del BCE, FIFO entre varios brokers, opciones, CFDs, criptomonedas, anti-churning y exportación."
+---
+
 # Preguntas frecuentes
 
 ### ¿Mis datos salen de mi ordenador?

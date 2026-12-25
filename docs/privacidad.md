@@ -1,3 +1,8 @@
+---
+title: "Privacidad: cálculo local en tu navegador sin servidor"
+description: "Arquitectura estática sin backend: tus extractos no salen de tu equipo, la única conexión es la API pública del BCE y los datos se guardan en local."
+---
+
 # Privacidad
 
 ## Arquitectura sin servidor

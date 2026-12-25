@@ -1,3 +1,8 @@
+---
+title: "Modelos fiscales, doble imposición y motor FIFO"
+description: "Cómo se calculan el Modelo 100, 720, 721 y D-6, la deducción por doble imposición, la compensación de pérdidas a 4 años, opciones, futuros y CFDs."
+---
+
 # Modelos fiscales y motor fiscal
 
 ## El problema

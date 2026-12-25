@@ -1,3 +1,8 @@
+---
+title: "Primeros pasos: declarar brokers extranjeros sin registro"
+description: "Sube informes XML, CSV, JSON o XLSX en declarenta.com, con Docker o desde la CLI, revisa las operaciones y copia tus casillas en Renta Web."
+---
+
 # Primeros pasos
 
 ## Web
