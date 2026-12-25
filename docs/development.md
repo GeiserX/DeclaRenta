@@ -1,3 +1,8 @@
+---
+title: "Desarrollo y cómo contribuir parsers o reglas fiscales"
+description: "Cómo clonar, compilar y ejecutar tests, linting y comprobación de tipos, además de cómo contribuir nuevos parsers de brokers, reglas o traducciones."
+---
+
 # Desarrollo
 
 Para trabajar sobre el código:

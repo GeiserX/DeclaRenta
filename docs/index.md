@@ -1,4 +1,6 @@
 ---
+title: "Calcular la renta de brokers extranjeros en España"
+description: "Calcula en tu navegador las casillas del Modelo 100 con FIFO y tipos del BCE desde 13 brokers, genera el fichero del 720 y te guía con el 721 y el D-6."
 hide:
   - navigation
 ---

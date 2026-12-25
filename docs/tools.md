@@ -1,3 +1,8 @@
+---
+title: "Herramientas de impuestos cripto y VPS con descuento"
+description: "Descuentos en CoinTracking y CoinLedger para impuestos de criptomonedas, Koinly y Hostinger VPS para alojar tu propia instancia con Docker."
+---
+
 # Herramientas y descuentos útiles
 
 Herramientas y descuentos que encajan bien con DeclaRenta: informes fiscales de criptomonedas para tu declaración del IRPF y un servidor si quieres alojar tu propia instancia. En la web, el enlace **Herramientas útiles** del pie de página abre la misma lista.

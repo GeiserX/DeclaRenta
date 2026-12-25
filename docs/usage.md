@@ -1,3 +1,8 @@
+---
+title: "Uso de la web, guía de Renta Web y comandos CLI"
+description: "Comandos de la CLI (convert, modelo720 y d6) con sus opciones principales, funciones de la interfaz web y guía paso a paso para rellenar Renta Web."
+---
+
 # Uso
 
 La instalación y el primer uso están en [Primeros pasos](getting-started.md).

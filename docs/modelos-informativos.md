@@ -1,3 +1,8 @@
+---
+title: "Modelo 720, Modelo 721 y Modelo D-6 paso a paso"
+description: "Umbrales, plazos y presentación del Modelo 720 (fichero AEAT con tipos A, M y C), revisión orientativa del Modelo 721 para cripto y guía D-6 AFORIX."
+---
+
 # Modelo 720, 721 y D-6
 
 Las tres declaraciones informativas que DeclaRenta prepara a partir de los mismos ficheros: el fichero del 720, la revisión del 721 y la guía del D-6.

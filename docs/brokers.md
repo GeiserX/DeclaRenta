@@ -1,3 +1,8 @@
+---
+title: "Brokers soportados y cómo exportar cada informe"
+description: "Cómo exportar informes de los 13 brokers soportados: IBKR, Degiro, Flatex, Scalable Capital, eToro, Revolut, Trade Republic, Trading 212 y cripto."
+---
+
 # Brokers soportados
 
 | Broker | Formato | Notas |

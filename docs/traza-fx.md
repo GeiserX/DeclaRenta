@@ -1,3 +1,8 @@
+---
+title: "Traza del motor de divisas (FX) y modo diagnóstico"
+description: "Activa #debug en la web o --fx-trace en la CLI para auditar lote a lote el FIFO de divisas, coberturas tardías, préstamos y casillas 1633 y 1637."
+---
+
 # Traza del motor de divisas (FX)
 
 Para auditar o depurar cómo se construye una cifra de divisa (casillas 1633/1637), DeclaRenta puede emitir una **traza completa de los movimientos internos del motor FX**: el libro mayor `acquire → park → unpark → discard → profit → dispose`, con el saldo del *pool* gastable y del principal aparcado tras cada paso. Permite reconstruir lote a lote, con tus propios datos, cómo se llegó a cada importe. Es una herramienta para usuarios avanzados y asesores; disponible desde la v0.52.0.

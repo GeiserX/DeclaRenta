@@ -1,3 +1,8 @@
+---
+title: "Casillas del Modelo 100: fórmulas, FIFO y anti-churning"
+description: "Fórmulas y base legal de las casillas 0328, 0331, 1633, 1637, 0029, 0027 y 0588, métodos de divisa, regla anti-churning, splits y tipos del BCE."
+---
+
 # Casillas del Modelo 100
 
 > Ejercicio 2025. Referencias legales actualizadas a Ley 7/2024.

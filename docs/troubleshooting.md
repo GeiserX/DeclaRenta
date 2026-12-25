@@ -1,3 +1,8 @@
+---
+title: "Solución de problemas al importar informes y calcular"
+description: "Cómo resolver brokers no detectados, ventas sin lotes previos, selección de ejercicio, tipos del BCE, perfil fiscal del 720 y pérdidas bloqueadas."
+---
+
 # Solución de problemas
 
 ## Síntoma, causa, solución

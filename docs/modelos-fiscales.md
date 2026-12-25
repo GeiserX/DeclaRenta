@@ -1,3 +1,8 @@
+---
+title: "Modelos fiscales, doble imposición y motor FIFO"
+description: "Qué prepara DeclaRenta: Modelo 100, fichero del 720, revisión del 721 y guía del D-6. Doble imposición, pérdidas a 4 años, opciones, futuros y CFDs."
+---
+
 # Modelos fiscales y motor fiscal
 
 ## El problema
