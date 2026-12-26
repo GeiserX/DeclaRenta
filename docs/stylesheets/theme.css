@@ -177,3 +177,188 @@
 @media screen and (max-width: 44.9375em) {
   .md-typeset .dr-phone-gallery { grid-template-columns: 1fr; }
 }
+
+/* Interactive crypto-tax & hosting matcher on docs/tools.md.
+   Empty when JavaScript is disabled, so the Markdown tables render cleanly. */
+.md-typeset .dr-tax-matcher:empty {
+  display: none;
+}
+
+.md-typeset .dr-tax-matcher {
+  margin: 1.25rem 0 1.75rem;
+  padding: 1.15rem 1.25rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.6rem;
+  background-color: var(--md-code-bg-color);
+}
+
+.md-typeset .dr-matcher-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
+}
+
+.md-typeset .dr-matcher-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset .dr-matcher-subtitle {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.md-typeset .dr-matcher-questions {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.md-typeset .dr-matcher-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.md-typeset .dr-matcher-legend {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset .dr-matcher-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.md-typeset .dr-matcher-btn {
+  appearance: none;
+  cursor: pointer;
+  padding: 0.42rem 0.75rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.45rem;
+  background-color: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  font-family: inherit;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.md-typeset .dr-matcher-btn:hover {
+  border-color: var(--md-typeset-a-color);
+}
+
+.md-typeset .dr-matcher-btn:focus-visible {
+  outline: 2px solid var(--md-typeset-a-color);
+  outline-offset: 2px;
+}
+
+.md-typeset .dr-matcher-btn[aria-pressed="true"] {
+  border-color: var(--md-typeset-a-color);
+  background-color: var(--md-accent-fg-color--transparent);
+  color: var(--md-typeset-a-color);
+  font-weight: 600;
+}
+
+.md-typeset .dr-matcher-results {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--md-default-fg-color--lightest);
+}
+
+.md-typeset .dr-matcher-results-heading {
+  margin: 0 0 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset .dr-matcher-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr));
+  gap: 0.7rem;
+}
+
+.md-typeset .dr-matcher-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.5rem;
+  background-color: var(--md-default-bg-color);
+}
+
+.md-typeset .dr-matcher-card--primary {
+  border-color: var(--md-typeset-a-color);
+}
+
+.md-typeset .dr-matcher-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.md-typeset .dr-matcher-card-name {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset .dr-matcher-badge {
+  display: inline-block;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background-color: var(--md-accent-fg-color--transparent);
+  color: var(--md-typeset-a-color);
+  font-size: 0.64rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.md-typeset .dr-matcher-card-desc {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--md-default-fg-color--light);
+}
+
+.md-typeset .dr-matcher-card-offer {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset .dr-matcher-card-actions {
+  margin-top: auto;
+  padding-top: 0.35rem;
+}
+
+.md-typeset .dr-matcher-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 0.4rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.md-typeset .dr-matcher-note {
+  margin: 0.7rem 0 0;
+  font-size: 0.72rem;
+  color: var(--md-default-fg-color--light);
+}
