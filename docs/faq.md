@@ -31,7 +31,7 @@ Las opciones se procesan con FIFO por símbolo (ya que no tienen ISIN). El multi
 
 ### ¿Se soportan los CFDs?
 
-Sí, parcialmente. Los CFDs de acciones e índices en eToro se procesan como ganancias y pérdidas patrimoniales. Los CFDs de criptomonedas no están soportados. Otros brokers de CFDs (como XTB) están planificados para futuras versiones.
+Sí, parcialmente. Los CFDs de acciones, índices, materias primas y divisas en eToro se procesan como ganancias y pérdidas patrimoniales. Los CFDs de criptomonedas no están soportados. Otros brokers de CFDs (como XTB) están planificados para futuras versiones.
 
 ### ¿Los dividendos en especie se incluyen?
 
@@ -55,7 +55,7 @@ Sí tienes que actuar: **no es automático**. Se bloquea solo la parte proporcio
 
 ### ¿Puedo exportar los resultados?
 
-Sí. Desde la web puedes exportar en JSON o CSV. Desde el CLI también puedes generar un informe en PDF. El JSON incluye todos los detalles de cada operación, dividendo y cálculo.
+Sí. Desde la web y desde la CLI puedes exportar en JSON, CSV o PDF. El JSON incluye todos los detalles de cada operación, dividendo y cálculo.
 
 ### ¿Por qué la ganancia neta no coincide con la diferencia entre el valor de transmisión y el de adquisición?
 
