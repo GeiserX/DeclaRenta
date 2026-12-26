@@ -65,8 +65,8 @@ Opciones adicionales del comando `convert`:
 - `--monodivisa` — Alias de `--fx-method monodivisa`. Con `--fx-method` de otro valor, la CLI sale con código 1.
 - `--skip-auto-convert` — No trata las autoconversiones del bróker (AFx/FXCONV) como conversiones de divisa (por defecto sí se procesan).
 - `--prior-losses fichero.json` — Fichero JSON con pérdidas de ejercicios anteriores para compensación (Art. 49 LIRPF). El formato está en [Compensación de pérdidas](modelos-fiscales.md#compensacion-de-perdidas).
-- `--crypto-rates json` — Tipos manuales en EUR por unidad para permutas cripto↔cripto sin tipo del BCE. Acepta JSON en línea o ruta a un fichero JSON con un array de `{ "currency", "date", "eurPerUnit" }`.
-- `--fx-trace [fichero]` — Vuelca la traza de movimientos del motor FX. Sin valor escribe en `stderr`; con ruta guarda la traza en ese fichero.
+- `--crypto-rates json` — Tipos manuales en EUR por unidad para permutas cripto↔cripto sin tipo del BCE. Acepta JSON en línea o ruta a un fichero JSON con un array como `[{ "currency": "SOL", "date": "2024-03-01", "eurPerUnit": "120.50" }]`. Los tres valores van entre comillas: una entrada con un número sin comillas se ignora.
+- `--fx-trace [fichero]` — Vuelca la traza de movimientos del motor FX. Sin valor escribe en `stderr`; con ruta guarda la traza en ese fichero. Si no hay movimientos (con `monodivisa` nunca los hay), avisa y no escribe el fichero; si ya existía, no lo cambia.
 - `--fx-trace-format jsonl|csv` — Formato de la traza FX (por defecto `jsonl`).
 - `--antichurning-1y ISIN...` — Aplica a esos valores el plazo anti-churning de 1 año (art. 33.5.g LIRPF): no están admitidos en un mercado regulado del Espacio Económico Europeo ni en uno equivalente.
 - `--antichurning-2m ISIN...` — Aplica a esos valores el plazo de 2 meses (art. 33.5.f LIRPF). Los dos ganan sobre el mercado que muestra IBKR. Un ISIN mal escrito (forma o cifra de control), o el mismo ISIN en los dos, sale con código 1. Un ISIN que no está en ningún fichero da un aviso, porque no cambia nada. Ver [Plazo de 2 meses o de 1 año por valor](casillas.md#plazo-de-2-meses-o-de-1-ano-por-valor).
