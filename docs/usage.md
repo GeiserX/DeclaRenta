@@ -63,9 +63,18 @@ Opciones adicionales del comando `convert`:
 - `--broker ibkr|degiro|flatex|scalable|etoro|revolut|lightyear|freedom24|coinbase|binance|kraken|traderepublic|trading212` — Forzar broker si la auto-detección falla.
 - `--fx-method multidivisa|tradicional-divisa|monodivisa` — Método para acciones en divisa. `multidivisa` (por defecto, recomendado) es el «Criterio DGT (multidivisa)». `tradicional-divisa` es «Tradicional con divisa»: acciones al tipo del día de compra y de venta, y la divisa tributa por FIFO cuando sale de la cuenta. `monodivisa` es «Tradicional sin divisa (monodivisa)»: la misma valoración de acciones, sin ningún resultado de divisa. Ver [Los tres métodos](casillas.md#los-tres-metodos-para-acciones-en-divisa).
 - `--monodivisa` — Alias de `--fx-method monodivisa`. Con `--fx-method` de otro valor, la CLI sale con código 1.
+- `--skip-auto-convert` — No trata las autoconversiones del bróker (AFx/FXCONV) como conversiones de divisa (por defecto sí se procesan).
 - `--prior-losses fichero.json` — Fichero JSON con pérdidas de ejercicios anteriores para compensación (Art. 49 LIRPF). El formato está en [Compensación de pérdidas](modelos-fiscales.md#compensacion-de-perdidas).
+- `--crypto-rates json` — Tipos manuales en EUR por unidad para permutas cripto↔cripto sin tipo del BCE. Acepta JSON en línea o ruta a un fichero JSON con un array de `{ "currency", "date", "eurPerUnit" }`.
+- `--fx-trace [fichero]` — Vuelca la traza de movimientos del motor FX. Sin valor escribe en `stderr`; con ruta guarda la traza en ese fichero.
+- `--fx-trace-format jsonl|csv` — Formato de la traza FX (por defecto `jsonl`).
 - `--antichurning-1y ISIN...` — Aplica a esos valores el plazo anti-churning de 1 año (art. 33.5.g LIRPF): no están admitidos en un mercado regulado del Espacio Económico Europeo ni en uno equivalente.
 - `--antichurning-2m ISIN...` — Aplica a esos valores el plazo de 2 meses (art. 33.5.f LIRPF). Los dos ganan sobre el mercado que muestra IBKR. Un ISIN mal escrito (forma o cifra de control), o el mismo ISIN en los dos, sale con código 1. Un ISIN que no está en ningún fichero da un aviso, porque no cambia nada. Ver [Plazo de 2 meses o de 1 año por valor](casillas.md#plazo-de-2-meses-o-de-1-ano-por-valor).
+
+Opciones adicionales del comando `modelo720`:
+
+- `--phone teléfono` — Teléfono de contacto (por defecto vacío).
+- `--declaration-id id` — Número identificativo de 13 dígitos que empieza por `720` (por defecto genera uno nuevo).
 
 ## Interfaz web
 
