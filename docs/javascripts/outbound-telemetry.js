@@ -15,6 +15,10 @@
     { host: "buymeacoffee.com", name: "buymeacoffee" },
   ];
 
+  function hasPathPrefix(pathname, prefix) {
+    return pathname === prefix || pathname.indexOf(prefix + "/") === 0;
+  }
+
   function resolveProvider(link, url) {
     var explicit = link.getAttribute("data-ref-provider");
     if (explicit) {
@@ -27,10 +31,11 @@
         return p.name;
       }
     }
-    if (hostname === "geiserx.github.io" && url.pathname.indexOf("/referrals") === 0) {
+    var pathname = url.pathname.toLowerCase();
+    if (hostname === "geiserx.github.io" && hasPathPrefix(pathname, "/referrals")) {
       return "referrals-hub";
     }
-    if (hostname === "github.com" && url.pathname.indexOf("/sponsors/geiserx") === 0) {
+    if (hostname === "github.com" && hasPathPrefix(pathname, "/sponsors/geiserx")) {
       return "github-sponsors";
     }
     return "";

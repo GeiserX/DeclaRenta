@@ -333,7 +333,19 @@
   }
 
   if (typeof MutationObserver !== "undefined" && document.documentElement) {
-    var observer = new MutationObserver(scan);
+    var observer = new MutationObserver(function (mutations) {
+      var hasExternalMutation = mutations.some(function (m) {
+        var target = m.target;
+        return !(
+          target &&
+          typeof target.closest === "function" &&
+          target.closest('#dr-tax-matcher[data-dr-initialized="true"]')
+        );
+      });
+      if (hasExternalMutation) {
+        scan();
+      }
+    });
     observer.observe(document.documentElement, {
       childList: true,
       subtree: true,
