@@ -7,6 +7,8 @@ description: "Descuentos en CoinTracking y CoinLedger para impuestos de criptomo
 
 Herramientas y descuentos que encajan bien con DeclaRenta: informes fiscales de criptomonedas para tu declaración del IRPF y un servidor si quieres alojar tu propia instancia. En la web, el enlace **Herramientas útiles** del pie de página abre la misma lista.
 
+<div id="dr-tax-matcher" class="dr-tax-matcher" aria-live="polite"></div>
+
 ## Impuestos de criptomonedas
 
 | Herramienta | Cómo ayuda | Descuento / código |
