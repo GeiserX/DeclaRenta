@@ -222,6 +222,22 @@ describe("issue #496 — inline withholding stays linked to its parent dividend"
       expect(r.dividends.grossIncome.toFixed(2)).toBe("0.00");
       expect(r.doubleTaxation.deduction.toFixed(2)).toBe("0.00");
     });
+
+    it("same-day reversal + rebooking with a sibling sharing the reversed tax amount retains both surviving withholdings", () => {
+      const csv = [
+        SC_HEADER,
+        `2026-01-02;09:00;Executed;REF1;Apple;Security;Dividend;${US};0;0;100,00;0;-15,00;EUR`,
+        `2026-01-02;09:01;Executed;REF2;Apple;Security;Dividend;${US};0;0;-100,00;0;15,00;EUR`,
+        `2026-01-02;09:02;Executed;REF3;Apple;Security;Dividend;${US};0;0;100,00;0;-20,00;EUR`,
+        `2026-01-02;09:03;Executed;REF4;Apple;Security;Dividend;${US};0;0;50,00;0;-15,00;EUR`,
+      ].join("\n");
+      const r = runReport([scalableParser.parse(csv)], "Scalable Capital", 2026);
+      expect(r.dividends.grossIncome.toFixed(2)).toBe("150.00");
+      expect(r.dividends.entries.map((e) => [e.grossAmountEur.toFixed(2), e.withholdingTaxEur.toFixed(2)])).toEqual([
+        ["100.00", "20.00"],
+        ["50.00", "15.00"],
+      ]);
+    });
   });
 
   describe("Trade Republic", () => {

@@ -59,11 +59,20 @@ const sameBroker = (a: CashTransaction, b: CashTransaction): boolean =>
  */
 export function collapseCorrections(transactions: CashTransaction[]): CashTransaction[] {
   // Bucket original indices by the reversal-pair key, split by sign.
-  const groups = new Map<string, { type: CashTransaction["type"]; positives: number[]; negatives: number[] }>();
+  type Group = {
+    type: CashTransaction["type"];
+    positives: number[];
+    negatives: number[];
+    remainingSlots: number;
+  };
+  const groups = new Map<string, Group>();
+  let hasAnyLink = false;
 
-  transactions.forEach((tx, index) => {
+  for (let index = 0; index < transactions.length; index++) {
+    const tx = transactions[index]!;
+    if (tx.dividendTransactionID) hasAnyLink = true;
     const amount = new Decimal(tx.amount);
-    if (amount.isZero()) return; // a zero line can't be (or cancel) a reversal
+    if (amount.isZero()) continue; // a zero line can't be (or cancel) a reversal
     // The security is its ISIN, or its symbol when the row has none: two rows
     // with no ISIN of different symbols are not a reversal of each other.
     const security = tx.isin ? `isin:${tx.isin}` : `symbol:${tx.symbol}`;
@@ -74,25 +83,10 @@ export function collapseCorrections(transactions: CashTransaction[]): CashTransa
     // the currency pool (PR #445 review).
     const scope = `${tx.brokerSource ?? ""}|${tx.brokerConvertedToBase === true ? "converted" : ""}`;
     const key = `${tx.type}|${security}|${tx.currency}|${normalizeDate(tx.dateTime)}|${amount.abs().toString()}|${scope}`;
-    const group = groups.get(key) ?? { type: tx.type, positives: [], negatives: [] };
+    const group = groups.get(key) ?? { type: tx.type, positives: [], negatives: [], remainingSlots: 0 };
     if (amount.isPositive()) group.positives.push(index);
     else group.negatives.push(index);
     groups.set(key, group);
-  });
-
-  // Positive dividends in a group where every positive is cancelled (no choice
-  // of survivor). A linked withholding pointing to one of those dividends
-  // cancels ahead of a sibling withholding whose parent dividend survives.
-  const definitelyCancelledById = new Map<string, CashTransaction[]>();
-  for (const { type, positives, negatives } of groups.values()) {
-    if (!isDividendType(type) || positives.length === 0 || negatives.length < positives.length) continue;
-    for (const idx of positives) {
-      const div = transactions[idx]!;
-      if (!div.transactionID) continue;
-      const list = definitelyCancelledById.get(div.transactionID);
-      if (list) list.push(div);
-      else definitelyCancelledById.set(div.transactionID, [div]);
-    }
   }
 
   // Mark min(pos,neg) pairs per group as cancelled, taking the HIGHEST indices
@@ -101,41 +95,197 @@ export function collapseCorrections(transactions: CashTransaction[]): CashTransa
   // survives") and the one the dividend matcher's lowest-index tie-break expects.
   const cancelled = new Set<number>();
 
+  if (!hasAnyLink) {
+    for (const { positives, negatives } of groups.values()) {
+      const pairs = Math.min(positives.length, negatives.length);
+      for (let i = 0; i < pairs; i++) {
+        cancelled.add(positives[positives.length - 1 - i]!);
+        cancelled.add(negatives[negatives.length - 1 - i]!);
+      }
+    }
+    if (cancelled.size === 0) return transactions; // no reversals → unchanged (identity)
+    return transactions.filter((_, index) => !cancelled.has(index));
+  }
+
+  // Index positive dividends by transactionID with their reversal group's
+  // remaining cancellation slots so Step 1 coordinates withholding cancellation
+  // with dividend cancellation (both definitely-cancelled groups and groups
+  // with a choice of survivor).
+  type DivParent = { divIndex: number; div: CashTransaction; group: Group };
+  const positiveDivsById = new Map<string, DivParent[]>();
+  const chosenCancelledDivs = new Set<number>();
+  for (const group of groups.values()) {
+    if (!isDividendType(group.type)) continue;
+    const pairs = Math.min(group.positives.length, group.negatives.length);
+    const allCancelled = group.positives.length > 0 && group.negatives.length >= group.positives.length;
+    group.remainingSlots = allCancelled ? 0 : pairs;
+    for (const divIndex of group.positives) {
+      if (allCancelled) chosenCancelledDivs.add(divIndex);
+      const div = transactions[divIndex]!;
+      if (!div.transactionID) continue;
+      const list = positiveDivsById.get(div.transactionID);
+      const entry: DivParent = { divIndex, div, group };
+      if (list) list.push(entry);
+      else positiveDivsById.set(div.transactionID, [entry]);
+    }
+  }
+
+  // Count how many uncancelled negative linked withholdings reference each
+  // (transactionID, broker) so Step 1 prefers cancelling a dividend's sole
+  // linked withholding rather than leaving another linked withholding orphaned.
+  const linkedNegCountByDiv = new Map<number, number>();
+  transactions.forEach((tx) => {
+    if (tx.type !== "Withholding Tax" || !tx.dividendTransactionID) return;
+    if (!new Decimal(tx.amount).isNegative()) return;
+    for (const p of positiveDivsById.get(tx.dividendTransactionID) ?? []) {
+      if (sameBroker(tx, p.div)) {
+        linkedNegCountByDiv.set(p.divIndex, (linkedNegCountByDiv.get(p.divIndex) ?? 0) + 1);
+      }
+    }
+  });
+  const markNegCancelled = (negIdx: number): void => {
+    cancelled.add(negIdx);
+    const w = transactions[negIdx]!;
+    if (!w.dividendTransactionID) return;
+    for (const p of positiveDivsById.get(w.dividendTransactionID) ?? []) {
+      if (sameBroker(w, p.div)) {
+        linkedNegCountByDiv.set(p.divIndex, Math.max(0, (linkedNegCountByDiv.get(p.divIndex) ?? 0) - 1));
+      }
+    }
+  };
+
   // Step 1: cancel non-dividend groups (including Withholding Tax) first so we
   // know which linked withholdings survive when choosing dividend survivors.
+  // Defer Withholding Tax groups that have a choice among negatives until after
+  // linked-refund pairs and forced cancellations run.
+  const whtChoiceGroups: { unlinkedPositives: number[]; remainingNegatives: number[] }[] = [];
+
   for (const { type, positives, negatives } of groups.values()) {
     if (isDividendType(type)) continue;
-    const pairs = Math.min(positives.length, negatives.length);
+    if (type !== "Withholding Tax") {
+      const pairs = Math.min(positives.length, negatives.length);
+      for (let i = 0; i < pairs; i++) {
+        cancelled.add(positives[positives.length - 1 - i]!);
+        cancelled.add(negatives[negatives.length - 1 - i]!);
+      }
+      continue;
+    }
+
+    // Explicitly linked refunds may cancel ONLY a negative withholding that
+    // belongs to the exact same parent dividend; unmatched linked refunds stay
+    // in the stream for matchWithholdings() to apply strictly to their parent
+    // (or report in `unjoined`).
+    const linkedPositives: number[] = [];
+    const unlinkedPositives: number[] = [];
+    for (const idx of positives) {
+      if (transactions[idx]!.dividendTransactionID) linkedPositives.push(idx);
+      else unlinkedPositives.push(idx);
+    }
+    for (let i = linkedPositives.length - 1; i >= 0; i--) {
+      const posIdx = linkedPositives[i]!;
+      const targetId = transactions[posIdx]!.dividendTransactionID!;
+      let matchNeg = -1;
+      for (let j = negatives.length - 1; j >= 0; j--) {
+        const negIdx = negatives[j]!;
+        if (cancelled.has(negIdx)) continue;
+        if (transactions[negIdx]!.dividendTransactionID === targetId) {
+          matchNeg = negIdx;
+          break;
+        }
+      }
+      if (matchNeg >= 0) {
+        cancelled.add(posIdx);
+        markNegCancelled(matchNeg);
+      }
+    }
+
+    const remainingNegatives = negatives.filter((idx) => !cancelled.has(idx));
+    const pairs = Math.min(unlinkedPositives.length, remainingNegatives.length);
     if (pairs === 0) continue;
     for (let i = 0; i < pairs; i++) {
-      cancelled.add(positives[positives.length - 1 - i]!);
+      cancelled.add(unlinkedPositives[unlinkedPositives.length - 1 - i]!);
     }
-    if (type === "Withholding Tax" && definitelyCancelledById.size > 0 && negatives.length > pairs) {
-      const deadParent: number[] = [];
-      const liveParent: number[] = [];
-      for (const idx of negatives) {
-        const w = transactions[idx]!;
-        const dead = w.dividendTransactionID
-          ? (definitelyCancelledById.get(w.dividendTransactionID) ?? []).some((div) => sameBroker(w, div))
-          : false;
-        if (dead) deadParent.push(idx);
-        else liveParent.push(idx);
-      }
-      const order = [...deadParent.reverse(), ...liveParent.reverse()];
-      for (let i = 0; i < pairs; i++) cancelled.add(order[i]!);
+    if (remainingNegatives.length === pairs) {
+      for (const negIdx of remainingNegatives) markNegCancelled(negIdx);
     } else {
-      for (let i = 0; i < pairs; i++) {
-        cancelled.add(negatives[negatives.length - 1 - i]!);
+      whtChoiceGroups.push({ unlinkedPositives, remainingNegatives });
+    }
+  }
+
+  // Resolve Withholding Tax groups where unlinked refunds outnumber fewer than
+  // all remaining negatives, picking one negative per refund in priority order:
+  //   1. linked to a missing/reversal/definitely-cancelled/already-chosen parent;
+  //   2. linked to a parent whose dividend group still has cancellation slots
+  //      (preferring a parent with no other surviving linked withholding, and
+  //      reserving one slot on that dividend group);
+  //   3. unlinked negative withholding;
+  //   4. linked to a definitely-surviving parent (0 remaining slots).
+  // Highest index wins ties within each tier.
+  for (const { unlinkedPositives, remainingNegatives } of whtChoiceGroups) {
+    const pairs = Math.min(unlinkedPositives.length, remainingNegatives.length);
+    for (let k = 0; k < pairs; k++) {
+      let bestNeg = -1;
+      let bestRank = Infinity;
+      let bestParent: DivParent | undefined;
+
+      for (let j = remainingNegatives.length - 1; j >= 0; j--) {
+        const negIdx = remainingNegatives[j]!;
+        if (cancelled.has(negIdx)) continue;
+        const w = transactions[negIdx]!;
+        let rank: number;
+        let chosenParent: DivParent | undefined;
+
+        if (!w.dividendTransactionID) {
+          rank = 30;
+        } else {
+          const parents = (positiveDivsById.get(w.dividendTransactionID) ?? []).filter((p) => sameBroker(w, p.div));
+          if (parents.length === 0 || parents.every((p) => chosenCancelledDivs.has(p.divIndex))) {
+            rank = 10;
+          } else {
+            const slotParents = parents.filter((p) => !chosenCancelledDivs.has(p.divIndex) && p.group.remainingSlots > 0);
+            if (slotParents.length > 0) {
+              // Prefer a parent whose only uncancelled linked withholding is this one.
+              let sole: DivParent | undefined;
+              for (let p = slotParents.length - 1; p >= 0; p--) {
+                if ((linkedNegCountByDiv.get(slotParents[p]!.divIndex) ?? 0) <= 1) {
+                  sole = slotParents[p]!;
+                  break;
+                }
+              }
+              chosenParent = sole ?? slotParents[slotParents.length - 1]!;
+              rank = sole ? 20 : 25;
+            } else {
+              rank = 40;
+            }
+          }
+        }
+
+        if (rank < bestRank) {
+          bestRank = rank;
+          bestNeg = negIdx;
+          bestParent = chosenParent;
+          if (rank === 10) break; // cannot beat tier 1 at highest index
+        }
+      }
+
+      if (bestNeg >= 0) {
+        markNegCancelled(bestNeg);
+        if (bestParent) {
+          chosenCancelledDivs.add(bestParent.divIndex);
+          bestParent.group.remainingSlots--;
+        }
       }
     }
   }
 
-  // Collect surviving linked withholdings so a dividend group with multiple
-  // positives cancels unlinked positives ahead of one whose linked withholding
-  // survived (e.g. same-day reversal + rebooking with a different tax amount).
+  // Collect surviving negative linked withholdings so a dividend group with
+  // multiple positives cancels unlinked positives ahead of one whose linked
+  // withholding survived (e.g. same-day reversal + rebooking with a different
+  // tax amount).
   const survivingLinkedById = new Map<string, CashTransaction[]>();
   transactions.forEach((tx, index) => {
     if (cancelled.has(index) || tx.type !== "Withholding Tax" || !tx.dividendTransactionID) return;
+    if (!new Decimal(tx.amount).isNegative()) return;
     const list = survivingLinkedById.get(tx.dividendTransactionID);
     if (list) list.push(tx);
     else survivingLinkedById.set(tx.dividendTransactionID, [tx]);
@@ -149,18 +299,20 @@ export function collapseCorrections(transactions: CashTransaction[]): CashTransa
     for (let i = 0; i < pairs; i++) {
       cancelled.add(negatives[negatives.length - 1 - i]!);
     }
-    if (survivingLinkedById.size > 0 && positives.length > pairs) {
+    if (positives.length > pairs) {
       const unlinked: number[] = [];
+      const chosenStillLinked: number[] = [];
       const linked: number[] = [];
       for (const idx of positives) {
         const div = transactions[idx]!;
         const hasLink = div.transactionID
           ? (survivingLinkedById.get(div.transactionID) ?? []).some((w) => sameBroker(w, div))
           : false;
-        if (hasLink) linked.push(idx);
-        else unlinked.push(idx);
+        if (!hasLink) unlinked.push(idx);
+        else if (chosenCancelledDivs.has(idx)) chosenStillLinked.push(idx);
+        else linked.push(idx);
       }
-      const order = [...unlinked.reverse(), ...linked.reverse()];
+      const order = [...unlinked.reverse(), ...chosenStillLinked.reverse(), ...linked.reverse()];
       for (let i = 0; i < pairs; i++) cancelled.add(order[i]!);
     } else {
       for (let i = 0; i < pairs; i++) {
