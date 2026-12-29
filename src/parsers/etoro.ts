@@ -609,8 +609,9 @@ function parseDividends(
 
     // Dividend (gross amount — downstream engine expects gross)
     const isinCountry = isin.length >= 2 ? isin.slice(0, 2).toUpperCase() : "";
+    const divId = `etoro-div-${tradeDate}-${instrument}-${i}`;
     cashTransactions.push({
-      transactionID: `etoro-div-${tradeDate}-${instrument}-${i}`,
+      transactionID: divId,
       accountId: "",
       symbol: instrument,
       description: `${isinCountry} Dividend - ${instrument}`,
@@ -625,6 +626,7 @@ function parseDividends(
 
     // Withholding tax
     if (taxAmount !== "0") {
+      const linkToDividend = new Decimal(grossAmount).greaterThan(0) && new Decimal(taxAmount).isNegative();
       cashTransactions.push({
         transactionID: `etoro-wht-${tradeDate}-${instrument}-${i}`,
         accountId: "",
@@ -637,6 +639,7 @@ function parseDividends(
         amount: taxAmount,
         fxRateToBase: "1",
         type: "Withholding Tax",
+        ...(linkToDividend ? { dividendTransactionID: divId } : {}),
       });
     }
   }

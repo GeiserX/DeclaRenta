@@ -68,7 +68,7 @@ export interface WithholdingMatch {
   dividends: CashTransaction[];
   /** Every withholding row, in file order. */
   withholdings: CashTransaction[];
-  /** Per dividend, the index of its pair (passes 1 and 2), or −1. */
+  /** Per dividend, the index of its pair (passes 0, 1, and 2), or −1. */
   pair: number[];
   /** Per dividend, every withholding part that belongs to it, its pair first. */
   parts: WithholdingPart[][];
@@ -96,12 +96,19 @@ const dateReaches = (w: CashTransaction, wTime: number, postedLate: boolean, div
   Math.abs(wTime - divTime) <= SEVEN_DAYS_MS && (!postedLate || yearOf(w.dateTime) === yearOf(div.dateTime));
 
 /**
- * Match every withholding row to the dividend it belongs to (issues #96, #438).
+ * Match every withholding row to the dividend it belongs to (issues #96, #438, #496).
  *
- * IBKR reports dividends and withholding tax as separate CashTransaction
- * entries, matched by ISIN + date proximity (±7 days) at the same broker,
- * preferring a withholding in the dividend's own currency. A row or dividend
- * with no broker name (a single-broker file) matches any broker.
+ * Rows carrying an explicit `dividendTransactionID` (emitted by parsers whose
+ * broker export puts the withholding inline on the dividend row itself) are
+ * paired directly with that parent dividend first (pass 0) — regardless of
+ * currency, blank ISIN, or proximity to other dividends — and never fall back
+ * to 7-day proximity matching if their parent dividend is absent or cancelled.
+ *
+ * Unlinked withholding rows (such as IBKR XML or separate Trading 212
+ * `Dividend (Dividend tax)` rows) are matched by ISIN + date proximity (±7
+ * days) at the same broker, preferring a withholding in the dividend's own
+ * currency. A row or dividend with no broker name (a single-broker file)
+ * matches any broker.
  *
  * A dividend's withholding can be several rows (issue #438): a partial refund
  * (−1.50, then +0.50), a reversal and a new withholding on another date (−1.50,
@@ -135,6 +142,9 @@ export function matchWithholdings(
   // never one. It may only join a dividend in pass 3, never be its pair, so
   // its absolute value can never count as tax paid.
   const isRefund = amounts.map((a) => a.greaterThan(0));
+  // Rows carrying a non-empty explicit parent-dividend link (issue #496) pair
+  // only with that parent dividend and never fall back to 7-day proximity.
+  const isLinked = withholdings.map((w) => Boolean(w.dividendTransactionID));
   // A negative dividend is a reversal of a dividend (issue #438): it paid no
   // tax, so no withholding row ever joins it. A rebooked dividend keeps its own
   // withholding, and the reversal's +X joins the dividend it reverses.
@@ -144,6 +154,15 @@ export function matchWithholdings(
   // of its own year. Without this, a weekly payer's next dividend, in the new
   // year and within 7 days, would take it.
   const postedLate = withholdings.map(isPostedLate);
+
+  // Index non-empty dividend transactionIDs for O(1) pass-0 lookup.
+  const dividendIndexById = new Map<string, number[]>();
+  dividends.forEach((d, divIndex) => {
+    if (!d.transactionID) return;
+    const bucket = dividendIndexById.get(d.transactionID);
+    if (bucket) bucket.push(divIndex);
+    else dividendIndexById.set(d.transactionID, [divIndex]);
+  });
 
   // Parse each withholding date ONCE and index by ISIN. Original indices are
   // appended in ascending order, so scanning a bucket front-to-back and taking
@@ -163,31 +182,77 @@ export function matchWithholdings(
     dateReaches(withholdings[index]!, withholdingTimes[index]!, postedLate[index]!, dividends[divIndex]!, divTimes[divIndex]!);
 
   /**
-   * First unconsumed, non-refund withholding of the dividend's ISIN and broker
-   * within 7 days that passes `accept`. In a merged upload another broker's
-   * row listed first never becomes the pair, so pass 3 (which keeps each row
-   * at its own broker) finds every dividend paired with its own tax.
+   * First unconsumed, unlinked, non-refund withholding of the dividend's ISIN
+   * and broker within 7 days that passes `accept`. In a merged upload another
+   * broker's row listed first never becomes the pair, so pass 3 (which keeps
+   * each row at its own broker) finds every dividend paired with its own tax.
    */
   const findWithholding = (divIndex: number, accept: (w: CashTransaction) => boolean): number => {
     const div = dividends[divIndex]!;
     for (const index of withholdingIndexByIsin.get(div.isin) ?? []) {
       const w = withholdings[index]!;
-      if (!consumedWithholdings.has(index) && !isRefund[index] && sameBroker(w, div) && accept(w) && reaches(index, divIndex)) {
+      if (!consumedWithholdings.has(index) && !isLinked[index] && !isRefund[index] && sameBroker(w, div) && accept(w) && reaches(index, divIndex)) {
         return index;
       }
     }
     return -1;
   };
 
+  const pair = dividends.map(() => -1);
+  const linkedExtraParts: WithholdingPart[][] = dividends.map(() => []);
+
+  /** Resolve a linked withholding row to its explicit parent dividend, or −1 if absent/cancelled/other broker. */
+  const findLinkedDividend = (index: number, forRefund: boolean): number => {
+    const w = withholdings[index]!;
+    const targetId = w.dividendTransactionID;
+    if (!targetId) return -1;
+    const eligible = (dividendIndexById.get(targetId) ?? []).filter(
+      (divIndex) => !isReversal[divIndex] && sameBroker(w, dividends[divIndex]!),
+    );
+    if (eligible.length <= 1) return eligible[0] ?? -1;
+    const sameSec = eligible.filter((divIndex) => {
+      const d = dividends[divIndex]!;
+      return d.isin === w.isin && (d.isin !== "" || d.symbol === w.symbol);
+    });
+    const pool = sameSec.length > 0 ? sameSec : eligible;
+    if (forRefund) {
+      return pool.find((divIndex) => pair[divIndex]! >= 0 && withholdings[pair[divIndex]!]!.currency === w.currency) ?? pool[0]!;
+    }
+    const wDate = normalizeDate(w.dateTime);
+    const sameDay = pool.filter((divIndex) => normalizeDate(dividends[divIndex]!.dateTime) === wDate);
+    const narrowed = sameDay.length > 0 ? sameDay : pool;
+    return narrowed.find((divIndex) => pair[divIndex]! < 0) ?? narrowed[0]!;
+  };
+
+  // Pass 0 (issue #496): pair inline withholdings that carry an explicit
+  // `dividendTransactionID` directly with their parent dividend, before any
+  // 7-day proximity matching runs. Works across currencies and without an ISIN.
+  // If the parent dividend is missing or cancelled, the linked withholding
+  // stays unmatched rather than attaching to an unrelated sibling dividend.
+  withholdings.forEach((_w, index) => {
+    if (!isLinked[index] || isRefund[index]) return;
+    const divIndex = findLinkedDividend(index, false);
+    if (divIndex < 0) return;
+    consumedWithholdings.add(index);
+    if (pair[divIndex]! < 0) {
+      pair[divIndex] = index;
+    } else {
+      linkedExtraParts[divIndex]!.push({ index, amount: amounts[index]! });
+    }
+  });
+
   // Pass 1: same ISIN, same currency, same broker, within 7 days, first
   // unconsumed (in dividend order). In a single-broker file this is the
   // original matcher, so every broker that books the withholding in the
   // dividend's currency (IBKR, Degiro, ...) pairs exactly as before. Rows with
   // no ISIN share the "" bucket, so they also need the same symbol.
-  const pair = dividends.map((div, divIndex) => {
+  dividends.forEach((div, divIndex) => {
+    if (pair[divIndex]! >= 0) return;
     const index = findWithholding(divIndex, (w) => w.currency === div.currency && (div.isin !== "" || w.symbol === div.symbol));
-    if (index >= 0) consumedWithholdings.add(index);
-    return index;
+    if (index >= 0) {
+      consumedWithholdings.add(index);
+      pair[divIndex] = index;
+    }
   });
   // Pass 2: a dividend still unpaired takes a withholding of the same ISIN in
   // ANOTHER currency (issue #96). An EUR-only broker such as Trade Republic
@@ -204,7 +269,7 @@ export function matchWithholdings(
     }
   });
 
-  // Pass 3 (issue #438): every withholding row still unpaired joins a
+  // Pass 3 (issue #438): every unlinked withholding row still unpaired joins a
   // dividend of its ISIN within 7 days whose pair is in the row's currency (the
   // withholding it corrects or adds to). A dividend's withholding so stays in
   // one currency: a stray row in another currency never joins it (issue #96).
@@ -215,9 +280,19 @@ export function matchWithholdings(
   // goes to another broker's nearer dividend of the same ISIN (a row with no
   // broker name, as in a single-broker file, joins any). A withholding with
   // no dividend in reach stays unpaired, as before; a refund goes on to 3c.
-  const parts: WithholdingPart[][] = pair.map((index) => (index >= 0 ? [{ index, amount: amounts[index]! }] : []));
+  const parts: WithholdingPart[][] = pair.map((index, divIndex) =>
+    index >= 0 ? [{ index, amount: amounts[index]! }, ...linkedExtraParts[divIndex]!] : [],
+  );
   // What each dividend withheld so far and no refund took back, in its pair's currency.
-  const capacity = pair.map((index) => (index >= 0 ? amounts[index]!.negated() : new Decimal(0)));
+  const capacity = pair.map((index, divIndex) => {
+    if (index < 0) return new Decimal(0);
+    const pairCurrency = withholdings[index]!.currency;
+    let cap = amounts[index]!.negated();
+    for (const extra of linkedExtraParts[divIndex]!) {
+      if (withholdings[extra.index]!.currency === pairCurrency) cap = cap.minus(extra.amount);
+    }
+    return cap;
+  });
   const dividendIndexByIsin = new Map<string, number[]>();
   dividends.forEach((d, divIndex) => {
     const bucket = dividendIndexByIsin.get(d.isin);
@@ -249,7 +324,7 @@ export function matchWithholdings(
   // 3a. Withholdings first (a second row of one payment, a new withholding
   // after a reversal): the nearest dividend, then the first in the file.
   withholdings.forEach((_w, index) => {
-    if (consumedWithholdings.has(index) || isRefund[index]) return;
+    if (consumedWithholdings.has(index) || isLinked[index] || isRefund[index]) return;
     let best = -1;
     for (const divIndex of candidates(index)) {
       if (best < 0 || distance(index, divIndex) < distance(index, best)) best = divIndex;
@@ -357,7 +432,7 @@ export function matchWithholdings(
         return amount;
       }
       for (const [moved, byDividend] of given) {
-        if (moved === index || !byDividend.get(at)?.greaterThan(0)) continue;
+        if (moved === index || isLinked[moved] || !byDividend.get(at)?.greaterThan(0)) continue;
         for (const next of reachFn(moved)) {
           if (via.has(next)) continue;
           via.set(next, [moved, at]);
@@ -393,13 +468,35 @@ export function matchWithholdings(
     return rest;
   };
   const refunds: number[] = [];
+  const linkedUnjoined = new Map<number, Decimal>();
   const left = new Map<number, Decimal>();
-  withholdings.forEach((_w, index) => {
+  // Apply explicitly linked refunds directly to their parent dividend first,
+  // before unlinked proximity refunds run; any unallocated remainder stays in
+  // `unjoined` rather than attaching to an unrelated dividend.
+  withholdings.forEach((w, index) => {
     if (consumedWithholdings.has(index) || !isRefund[index]) return;
     refunds.push(index);
+    if (!isLinked[index]) return;
+    const divIndex = findLinkedDividend(index, true);
+    if (
+      divIndex >= 0 &&
+      pair[divIndex]! >= 0 &&
+      withholdings[pair[divIndex]!]!.currency === w.currency &&
+      capacity[divIndex]!.greaterThan(0)
+    ) {
+      const take = Decimal.min(amounts[index]!, capacity[divIndex]!);
+      give(index, divIndex, take);
+      const rem = amounts[index]!.minus(take);
+      if (rem.greaterThan(0)) linkedUnjoined.set(index, rem);
+    } else {
+      linkedUnjoined.set(index, amounts[index]!);
+    }
+  });
+  for (const index of refunds) {
+    if (isLinked[index]) continue;
     const rest = allocate(index, amounts[index]!, reach);
     if (rest.greaterThan(0)) left.set(index, rest);
-  });
+  }
   // 3c (issue #467): only once every refund had its 7 days, what is left of
   // a refund goes to a dividend in its late reach (same ISIN, broker and
   // year, paid on or before it). It runs after 3b, so a file where every
@@ -411,7 +508,7 @@ export function matchWithholdings(
   // dividend can so still push a 30 December one to 3 January, whatever the
   // file order. With no such dividend in the file, every move 3d could make
   // 3c could make too, so nothing changes.
-  const unjoined: WithholdingPart[] = [];
+  const unjoinedByIndex = new Map<number, Decimal>(linkedUnjoined);
   const stillLeft = new Map<number, Decimal>();
   for (const [index, rest] of left) {
     const after = allocate(index, rest, lateReach);
@@ -419,7 +516,12 @@ export function matchWithholdings(
   }
   for (const [index, rest] of stillLeft) {
     const after = allocate(index, rest, nearReach);
-    if (after.greaterThan(0)) unjoined.push({ index, amount: after });
+    if (after.greaterThan(0)) unjoinedByIndex.set(index, after);
+  }
+  const unjoined: WithholdingPart[] = [];
+  for (const index of refunds) {
+    const amount = unjoinedByIndex.get(index);
+    if (amount) unjoined.push({ index, amount });
   }
   // A refund's parts follow the withholdings, in file order.
   for (const index of refunds) {
@@ -431,13 +533,14 @@ export function matchWithholdings(
 
 /**
  * Every withholding row below 0 that some pass of `matchWithholdings` could
- * give to one of the dividends in `owners`, whatever the row order: the same
- * ISIN (the same symbol when there is none), the same broker, and within reach
- * (`reaches`: 7 days, the dividend's own year for a row posted late, never a
- * reversal). Which row the matcher actually gives a dividend depends on the
- * order of the rows (pass 1 takes the first row in reach, not the nearest),
- * so this set is the one answer every order agrees on. A refund (above 0) is
- * never in it. In file order.
+ * give to one of the dividends in `owners`, whatever the row order:
+ * - for a linked row (`dividendTransactionID` set), only when its explicit
+ *   parent dividend is in `owners` at the same broker (never stripping an
+ *   unrelated kept dividend's inline withholding);
+ * - for an unlinked row, the same ISIN (the same symbol when there is none),
+ *   the same broker, and within reach (`reaches`: 7 days, the dividend's own
+ *   year for a row posted late, never a reversal).
+ * A refund (above 0) is never in it. In file order.
  */
 export function withholdingsInReach(cashTransactions: CashTransaction[], owners: ReadonlySet<CashTransaction>): CashTransaction[] {
   const time = (t: CashTransaction): number => parseDate(normalizeDate(t.dateTime)).getTime();
@@ -447,6 +550,9 @@ export function withholdingsInReach(cashTransactions: CashTransaction[], owners:
   if (dividends.length === 0) return [];
   return cashTransactions.filter((w) => {
     if (w.type !== "Withholding Tax" || !new Decimal(w.amount).lessThan(0)) return false;
+    if (w.dividendTransactionID) {
+      return dividends.some(({ div }) => div.transactionID === w.dividendTransactionID && sameBroker(w, div));
+    }
     const wTime = time(w);
     const postedLate = isPostedLate(w);
     return dividends.some(

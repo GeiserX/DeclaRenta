@@ -59,6 +59,7 @@ import {
   cashIncomeRowText,
   cashIncomeAmountUnreadableMessages,
   cashRowsNotBookedMessages,
+  uniqueDividendId,
 } from "./csv-utils.js";
 
 // ---------------------------------------------------------------------------
@@ -259,14 +260,20 @@ function parseTrading212Csv(lines: string[]): Statement {
   // export carrying both a separate tax row and an inline "Withholding tax"
   // cell for the same dividend never double-counts box 0588.
   let withholdingsSigned = false;
-  const separateTaxEntries: {
+  type SeparateTaxEntry = {
+    lineIndex: number;
     security: string;
     isin: string;
     date: string;
     signedAmount: Decimal;
     currency: string;
     consumed: boolean;
-  }[] = [];
+    tx?: CashTransaction;
+    dividendTransactionID?: string;
+  };
+  const separateTaxEntries: SeparateTaxEntry[] = [];
+  const separateTaxByLine = new Map<number, SeparateTaxEntry>();
+  const seenDividendIds = new Set<string>();
   for (let i = 1; i < lines.length; i++) {
     const raw = lines[i]!.trim();
     if (!raw) continue;
@@ -284,14 +291,17 @@ function parseTrading212Csv(lines: string[]): Statement {
     if (!tSec) continue;
     const { currency: tCurrency, divisor: tDivisor } = normalizeFractionalCurrency(tCashCurrencyCell);
     const tDate = convertTrading212Date((f[cols.time] ?? "").trim());
-    separateTaxEntries.push({
+    const entry: SeparateTaxEntry = {
+      lineIndex: i,
       security: tSec,
       isin: tIsin,
       date: tDate,
       signedAmount: totalVal.div(tDivisor),
       currency: tCurrency,
       consumed: false,
-    });
+    };
+    separateTaxEntries.push(entry);
+    separateTaxByLine.set(i, entry);
   }
 
   for (let i = 1; i < lines.length; i++) {
@@ -428,8 +438,8 @@ function parseTrading212Csv(lines: string[]): Statement {
       const label = security ? `Withholding tax - ${security}` : "Withholding tax";
       return `${label} ${wh.amountDec.neg().toString()} ${wh.currency}`;
     };
-    const consumeSeparateTax = (wh: { amountDec: Decimal; currency: string }): boolean => {
-      if (!security) return false;
+    const consumeSeparateTax = (wh: { amountDec: Decimal; currency: string }): SeparateTaxEntry | undefined => {
+      if (!security) return undefined;
       const targetAmount = wh.amountDec.neg();
       const match = separateTaxEntries.find((entry) => {
         if (entry.consumed || entry.date !== tradeDate) return false;
@@ -438,9 +448,9 @@ function parseTrading212Csv(lines: string[]): Statement {
         const bookedAmount = withholdingsSigned ? entry.signedAmount : entry.signedAmount.abs().neg();
         return bookedAmount.eq(targetAmount);
       });
-      if (!match) return false;
+      if (!match) return undefined;
       match.consumed = true;
-      return true;
+      return match;
     };
 
     // Withholding tax on dividend — must be checked before the generic dividend branch
@@ -470,7 +480,8 @@ function parseTrading212Csv(lines: string[]): Statement {
         continue;
       }
 
-      cashTransactions.push({
+      const sepEntry = separateTaxByLine.get(i);
+      const taxTx: CashTransaction = {
         transactionID: `trading212-tax-${uniqueId}`,
         accountId: "",
         symbol: security,
@@ -482,7 +493,10 @@ function parseTrading212Csv(lines: string[]): Statement {
         amount: amountDec.toString(),
         fxRateToBase: "1",
         type: "Withholding Tax",
-      });
+        ...(sepEntry?.dividendTransactionID ? { dividendTransactionID: sepEntry.dividendTransactionID } : {}),
+      };
+      if (sepEntry) sepEntry.tx = taxTx;
+      cashTransactions.push(taxTx);
       continue;
     }
 
@@ -582,6 +596,13 @@ function parseTrading212Csv(lines: string[]): Statement {
         continue;
       }
 
+      const divId = uniqueDividendId(seenDividendIds, `trading212-div-${uniqueId}`);
+      const linkSeparateTax = (entry: SeparateTaxEntry | undefined): void => {
+        if (!entry || !isReadableDay(tradeDate)) return;
+        if (entry.tx) entry.tx.dividendTransactionID = divId;
+        else entry.dividendTransactionID = divId;
+      };
+
       let divAmount = totalNet;
       let divCurrency = cashCurrency;
       let brokerConvertedToBase = false;
@@ -596,7 +617,8 @@ function parseTrading212Csv(lines: string[]): Statement {
           cells: wh.cells,
         });
       } else if (wh.kind === "ok") {
-        const alreadyBookedSeparately = consumeSeparateTax(wh);
+        const separateEntry = consumeSeparateTax(wh);
+        const alreadyBookedSeparately = Boolean(separateEntry);
         if (wh.amountDec.lt(0)) {
           // Refund/credit: keep Total as-is (do not gross up) and book
           // positive Withholding Tax reducing Casilla 0588.
@@ -620,7 +642,9 @@ function parseTrading212Csv(lines: string[]): Statement {
           // duplicate separate tax row suppresses the inline tax transaction.
           divAmount = totalNet.plus(wh.amountDec);
           divCurrency = cashCurrency;
-          if (!alreadyBookedSeparately) {
+          if (alreadyBookedSeparately) {
+            linkSeparateTax(separateEntry);
+          } else {
             withholdingTx = {
               transactionID: `trading212-divtax-${uniqueId}`,
               accountId: "",
@@ -633,6 +657,7 @@ function parseTrading212Csv(lines: string[]): Statement {
               amount: wh.amountDec.neg().toString(),
               fxRateToBase: "1",
               type: "Withholding Tax",
+              dividendTransactionID: divId,
             };
           }
         } else {
@@ -657,7 +682,9 @@ function parseTrading212Csv(lines: string[]): Statement {
             divAmount = netNative.plus(wh.amountDec);
             divCurrency = wh.currency;
             brokerConvertedToBase = cashCurrency === "EUR";
-            if (!alreadyBookedSeparately) {
+            if (alreadyBookedSeparately) {
+              linkSeparateTax(separateEntry);
+            } else {
               withholdingTx = {
                 transactionID: `trading212-divtax-${uniqueId}`,
                 accountId: "",
@@ -670,6 +697,7 @@ function parseTrading212Csv(lines: string[]): Statement {
                 amount: wh.amountDec.neg().toString(),
                 fxRateToBase: "1",
                 type: "Withholding Tax",
+                dividendTransactionID: divId,
                 ...(brokerConvertedToBase ? { brokerConvertedToBase: true } : {}),
               };
             }
@@ -703,7 +731,7 @@ function parseTrading212Csv(lines: string[]): Statement {
       }
 
       const divTx: CashTransaction = {
-        transactionID: `trading212-div-${uniqueId}`,
+        transactionID: divId,
         accountId: "",
         symbol: security,
         description: `Dividend - ${security}`,
@@ -933,7 +961,7 @@ function parseTrading212Csv(lines: string[]): Statement {
     // inline column withholdings (trading212-divtax-*) belong to their own
     // dividend row and are never stripped when a sibling same-day dividend is
     // rejected.
-    const withheld = cashTransactions.filter((c) => c.type === "Withholding Tax" && c.transactionID.startsWith("trading212-tax-") && (named && dated
+    const withheld = cashTransactions.filter((c) => c.type === "Withholding Tax" && c.transactionID.startsWith("trading212-tax-") && !c.dividendTransactionID && (named && dated
       ? c.dateTime === date && sameSecurity(held, c)
       : (dated ? c.dateTime === date : isReadableDay(c.dateTime)) && (!named || sameSecurity(held, c))
         && new Decimal(c.amount).isNegative() && !claimed(c)));

@@ -668,3 +668,19 @@ export function findColumn(headers: string[], names: string[]): number {
 export function stripBom(text: string): string {
   return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
+
+/**
+ * Return `base` if not yet in `seen`, otherwise the first unused `base#2`,
+ * `base#3`, ... and record it in `seen`. Ensures inline dividend rows never
+ * collide on `transactionID` when a broker export repeats a reference/ID.
+ */
+export function uniqueDividendId(seen: Set<string>, base: string): string {
+  let id = base;
+  let n = 2;
+  while (seen.has(id)) {
+    id = `${base}#${n}`;
+    n++;
+  }
+  seen.add(id);
+  return id;
+}

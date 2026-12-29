@@ -1,4 +1,5 @@
 import type { Statement } from "../types/broker.js";
+import type { CashTransaction } from "../types/ibkr.js";
 import Decimal from "decimal.js";
 import { formatDateDmy, isYearEndDate, normalizeDate } from "../engine/dates.js";
 import { plainOrExponent } from "../engine/amount-range.js";
@@ -46,7 +47,9 @@ export function mergeStatement(target: Statement, source: Statement, brokerName?
   // One push per row: push(...rows) passes every row as an argument and throws
   // RangeError past about 125k rows, so a large export could not be merged.
   for (const trade of source.trades) target.trades.push(trade);
-  for (const cash of source.cashTransactions) target.cashTransactions.push(cash);
+  for (const cash of disambiguateCashTransactions(target.cashTransactions, source.cashTransactions)) {
+    target.cashTransactions.push(cash);
+  }
   for (const action of source.corporateActions) target.corporateActions.push(action);
   for (const position of source.openPositions) target.openPositions.push(position);
   for (const info of source.securitiesInfo) target.securitiesInfo.push(info);
@@ -88,6 +91,68 @@ function stampBroker(statement: Statement, brokerName: string): void {
   for (const list of rows) {
     for (const row of list) row.brokerSource ??= brokerName;
   }
+}
+
+const isDividendCashType = (type: CashTransaction["type"]): boolean =>
+  type === "Dividends" || type === "Payment In Lieu Of Dividends";
+
+/**
+ * When merging multiple files, row-index-based dividend IDs (e.g.
+ * `etoro-div-20260102-AAPL-1`) can collide across exports. Remap any colliding
+ * dividend `transactionID` in `sourceCash` together with `sourceCash`
+ * withholdings referencing it via `dividendTransactionID` (issue #496), cloning
+ * only colliding rows so `source` is never mutated and non-colliding IDs stay
+ * untouched.
+ */
+function disambiguateCashTransactions(
+  targetCash: readonly CashTransaction[],
+  sourceCash: readonly CashTransaction[],
+): readonly CashTransaction[] {
+  if (targetCash.length === 0 || sourceCash.length === 0) return sourceCash;
+  const existingDivIds = new Set<string>();
+  const usedIds = new Set<string>();
+  for (const c of targetCash) {
+    if (isDividendCashType(c.type) && c.transactionID) {
+      existingDivIds.add(c.transactionID);
+      usedIds.add(c.transactionID);
+    }
+    if (c.dividendTransactionID) usedIds.add(c.dividendTransactionID);
+  }
+  if (existingDivIds.size === 0) return sourceCash;
+
+  for (const c of sourceCash) {
+    if (isDividendCashType(c.type) && c.transactionID) usedIds.add(c.transactionID);
+    if (c.dividendTransactionID) usedIds.add(c.dividendTransactionID);
+  }
+
+  const remap = new Map<string, string>();
+  const alloc = (base: string): string => {
+    let n = 2;
+    let next = `${base}#${n}`;
+    while (usedIds.has(next)) {
+      n++;
+      next = `${base}#${n}`;
+    }
+    usedIds.add(next);
+    return next;
+  };
+
+  for (const c of sourceCash) {
+    if (isDividendCashType(c.type) && c.transactionID && existingDivIds.has(c.transactionID) && !remap.has(c.transactionID)) {
+      remap.set(c.transactionID, alloc(c.transactionID));
+    }
+  }
+  if (remap.size === 0) return sourceCash;
+
+  return sourceCash.map((c) => {
+    if (isDividendCashType(c.type) && c.transactionID && remap.has(c.transactionID)) {
+      return { ...c, transactionID: remap.get(c.transactionID)! };
+    }
+    if (c.type === "Withholding Tax" && c.dividendTransactionID && remap.has(c.dividendTransactionID)) {
+      return { ...c, dividendTransactionID: remap.get(c.dividendTransactionID)! };
+    }
+    return c;
+  });
 }
 
 /**

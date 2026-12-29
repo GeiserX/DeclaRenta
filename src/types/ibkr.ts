@@ -283,6 +283,16 @@ export interface CashTransaction {
    * the earlier year's Casilla 0588 may be too high (issue #438).
    */
   reportDate?: string;
+  /**
+   * Explicit link from an inline `Withholding Tax` row to the `transactionID`
+   * of the parent `Dividends` / `Payment In Lieu Of Dividends` row it came
+   * from (issue #496). Attached by parsers whose broker export carries the
+   * withholding inline on the dividend row itself (Trading 212, eToro,
+   * Lightyear, Scalable Capital, Trade Republic, Freedom24).
+   * `matchWithholdings()` pairs linked rows directly before falling back to
+   * 7-day proximity matching for unlinked rows.
+   */
+  dividendTransactionID?: string;
 }
 
 export type CashTransactionType =
