@@ -238,6 +238,25 @@ describe("issue #496 — inline withholding stays linked to its parent dividend"
         ["50.00", "15.00"],
       ]);
     });
+
+    it("two same-day rebooked dividend groups coordinate across withholding groups in both orders", () => {
+      const rowsA = [
+        `2026-01-02;09:00;Executed;REF1;Apple;Security;Dividend;${US};0;0;100,00;0;-15,00;EUR`,
+        `2026-01-02;09:01;Executed;REF2;Apple;Security;Dividend;${US};0;0;100,00;0;-20,00;EUR`,
+        `2026-01-02;09:02;Executed;REF3;Apple;Security;Dividend;${US};0;0;-100,00;0;15,00;EUR`,
+        `2026-01-02;09:03;Executed;REF4;Apple;Security;Dividend;${US};0;0;50,00;0;-15,00;EUR`,
+        `2026-01-02;09:04;Executed;REF5;Apple;Security;Dividend;${US};0;0;50,00;0;-30,00;EUR`,
+        `2026-01-02;09:05;Executed;REF6;Apple;Security;Dividend;${US};0;0;-50,00;0;30,00;EUR`,
+        `2026-01-02;09:06;Executed;REF7;Apple;Security;Dividend;${US};0;0;70,00;0;-30,00;EUR`,
+      ];
+      const rowsB = [rowsA[4]!, rowsA[5]!, rowsA[3]!, rowsA[6]!, rowsA[0]!, rowsA[1]!, rowsA[2]!];
+      for (const rows of [rowsA, rowsB]) {
+        const r = runReport([scalableParser.parse([SC_HEADER, ...rows].join("\n"))], "Scalable Capital", 2026);
+        expect(r.dividends.grossIncome.toFixed(2)).toBe("220.00");
+        const wht = r.dividends.entries.reduce((s, e) => s + Number(e.withholdingTaxEur.toString()), 0);
+        expect(wht).toBe(65);
+      }
+    });
   });
 
   describe("Trade Republic", () => {

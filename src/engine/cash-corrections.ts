@@ -212,70 +212,202 @@ export function collapseCorrections(transactions: CashTransaction[]): CashTransa
     }
   }
 
-  // Resolve Withholding Tax groups where unlinked refunds outnumber fewer than
-  // all remaining negatives, picking one negative per refund in priority order:
-  //   1. linked to a missing/reversal/definitely-cancelled/already-chosen parent;
-  //   2. linked to a parent whose dividend group still has cancellation slots
-  //      (preferring a parent with no other surviving linked withholding, and
-  //      reserving one slot on that dividend group);
-  //   3. unlinked negative withholding;
-  //   4. linked to a definitely-surviving parent (0 remaining slots).
-  // Highest index wins ties within each tier.
-  for (const { unlinkedPositives, remainingNegatives } of whtChoiceGroups) {
-    const pairs = Math.min(unlinkedPositives.length, remainingNegatives.length);
-    for (let k = 0; k < pairs; k++) {
-      let bestNeg = -1;
-      let bestRank = Infinity;
-      let bestParent: DivParent | undefined;
+  // Resolve Withholding Tax groups where unlinked refunds are fewer than
+  // remaining negatives, coordinating across all pending groups before
+  // committing dividend cancellation slots:
+  //   1. Greedily cancel negatives whose parent is already dead/missing/chosen
+  //      (consumes no dividend slot, strictly dominant).
+  //   2. Run unit-capacity max-flow (BFS augmenting paths) across all pending
+  //      withholding groups and all slot-bearing dividend groups so two groups
+  //      never steal each other's only compatible slot (Phase A: sole linked
+  //      withholding parents; Phase B: multi-withholding parents). Highest
+  //      negative index is explored first to preserve earliest originals on ties.
+  //   3. Any leftover refunds cancel remaining negatives in priority order:
+  //      newly dead parent, unlinked, then surviving parent (highest index first).
+  if (whtChoiceGroups.length > 0) {
+    const isDeadParent = (w: CashTransaction): boolean => {
+      if (!w.dividendTransactionID) return false;
+      const parents = (positiveDivsById.get(w.dividendTransactionID) ?? []).filter((p) => sameBroker(w, p.div));
+      return parents.length === 0 || parents.every((p) => chosenCancelledDivs.has(p.divIndex));
+    };
 
+    const need = whtChoiceGroups.map(({ unlinkedPositives, remainingNegatives }) =>
+      Math.min(unlinkedPositives.length, remainingNegatives.length),
+    );
+
+    // Phase 1: dead/missing/already-cancelled parents (slot-free).
+    whtChoiceGroups.forEach(({ remainingNegatives }, g) => {
+      for (let j = remainingNegatives.length - 1; j >= 0 && need[g]! > 0; j--) {
+        const negIdx = remainingNegatives[j]!;
+        if (cancelled.has(negIdx)) continue;
+        if (isDeadParent(transactions[negIdx]!)) {
+          markNegCancelled(negIdx);
+          need[g]!--;
+        }
+      }
+    });
+
+    // Phase 2: coordinated max-flow matching across all pending choice groups
+    // and slot-bearing dividend groups.
+    const divNodeOf = new Map<number, number>();
+    const grpNodeOf = new Map<Group, number>();
+    const divIndexList: number[] = [];
+    const divGroupList: Group[] = [];
+    type FlowCandidate = { g: number; negIdx: number; divIndex: number; group: Group; sole: boolean };
+    const candidates: FlowCandidate[] = [];
+
+    whtChoiceGroups.forEach(({ remainingNegatives }, g) => {
+      if (need[g]! <= 0) return;
+      const seenDivInGroup = new Set<number>();
       for (let j = remainingNegatives.length - 1; j >= 0; j--) {
         const negIdx = remainingNegatives[j]!;
         if (cancelled.has(negIdx)) continue;
         const w = transactions[negIdx]!;
-        let rank: number;
-        let chosenParent: DivParent | undefined;
-
-        if (!w.dividendTransactionID) {
-          rank = 30;
-        } else {
-          const parents = (positiveDivsById.get(w.dividendTransactionID) ?? []).filter((p) => sameBroker(w, p.div));
-          if (parents.length === 0 || parents.every((p) => chosenCancelledDivs.has(p.divIndex))) {
-            rank = 10;
-          } else {
-            const slotParents = parents.filter((p) => !chosenCancelledDivs.has(p.divIndex) && p.group.remainingSlots > 0);
-            if (slotParents.length > 0) {
-              // Prefer a parent whose only uncancelled linked withholding is this one.
-              let sole: DivParent | undefined;
-              for (let p = slotParents.length - 1; p >= 0; p--) {
-                if ((linkedNegCountByDiv.get(slotParents[p]!.divIndex) ?? 0) <= 1) {
-                  sole = slotParents[p]!;
-                  break;
-                }
-              }
-              chosenParent = sole ?? slotParents[slotParents.length - 1]!;
-              rank = sole ? 20 : 25;
-            } else {
-              rank = 40;
-            }
+        if (!w.dividendTransactionID) continue;
+        const parents = (positiveDivsById.get(w.dividendTransactionID) ?? []).filter(
+          (p) => sameBroker(w, p.div) && !chosenCancelledDivs.has(p.divIndex) && p.group.remainingSlots > 0,
+        );
+        for (let p = parents.length - 1; p >= 0; p--) {
+          const parent = parents[p]!;
+          if (seenDivInGroup.has(parent.divIndex)) continue;
+          seenDivInGroup.add(parent.divIndex);
+          if (!divNodeOf.has(parent.divIndex)) {
+            divNodeOf.set(parent.divIndex, divIndexList.length);
+            divIndexList.push(parent.divIndex);
           }
-        }
-
-        if (rank < bestRank) {
-          bestRank = rank;
-          bestNeg = negIdx;
-          bestParent = chosenParent;
-          if (rank === 10) break; // cannot beat tier 1 at highest index
+          if (!grpNodeOf.has(parent.group)) {
+            grpNodeOf.set(parent.group, divGroupList.length);
+            divGroupList.push(parent.group);
+          }
+          candidates.push({
+            g,
+            negIdx,
+            divIndex: parent.divIndex,
+            group: parent.group,
+            sole: (linkedNegCountByDiv.get(parent.divIndex) ?? 0) <= 1,
+          });
         }
       }
+    });
 
-      if (bestNeg >= 0) {
-        markNegCancelled(bestNeg);
-        if (bestParent) {
-          chosenCancelledDivs.add(bestParent.divIndex);
-          bestParent.group.remainingSlots--;
+    if (candidates.length > 0) {
+      const G = whtChoiceGroups.length;
+      const D = divIndexList.length;
+      const P = divGroupList.length;
+      const S = 0;
+      const wBase = 1;
+      const dBase = wBase + G;
+      const pBase = dBase + D;
+      const T = pBase + P;
+
+      type Edge = { to: number; rev: number; cap: number; negIdx?: number; divIndex?: number; group?: Group };
+      const adj: Edge[][] = Array.from({ length: T + 1 }, () => []);
+      const addEdge = (u: number, v: number, cap: number, meta?: { negIdx: number; divIndex: number; group: Group }): void => {
+        const fwd: Edge = meta ? { to: v, rev: adj[v]!.length, cap, ...meta } : { to: v, rev: adj[v]!.length, cap };
+        const rev: Edge = { to: u, rev: adj[u]!.length, cap: 0 };
+        adj[u]!.push(fwd);
+        adj[v]!.push(rev);
+      };
+
+      for (let g = 0; g < G; g++) {
+        if (need[g]! > 0) addEdge(S, wBase + g, need[g]!);
+      }
+      const divGroupAdded = new Set<number>();
+      for (const c of candidates) {
+        const dIdx = divNodeOf.get(c.divIndex)!;
+        if (!divGroupAdded.has(dIdx)) {
+          divGroupAdded.add(dIdx);
+          addEdge(dBase + dIdx, pBase + grpNodeOf.get(c.group)!, 1);
+        }
+      }
+      for (let p = 0; p < P; p++) {
+        addEdge(pBase + p, T, divGroupList[p]!.remainingSlots);
+      }
+
+      const augmentAll = (): void => {
+        for (;;) {
+          const parentNode = new Int32Array(T + 1).fill(-1);
+          const parentEdge = new Int32Array(T + 1).fill(-1);
+          const queue: number[] = [S];
+          parentNode[S] = S;
+          for (let q = 0; q < queue.length && parentNode[T] === -1; q++) {
+            const u = queue[q]!;
+            const edges = adj[u]!;
+            for (let ei = 0; ei < edges.length; ei++) {
+              const e = edges[ei]!;
+              if (e.cap > 0 && parentNode[e.to] === -1) {
+                parentNode[e.to] = u;
+                parentEdge[e.to] = ei;
+                queue.push(e.to);
+                if (e.to === T) break;
+              }
+            }
+          }
+          if (parentNode[T] === -1) break;
+          for (let v = T; v !== S; v = parentNode[v]!) {
+            const u = parentNode[v]!;
+            const e = adj[u]![parentEdge[v]!]!;
+            e.cap -= 1;
+            adj[v]![e.rev]!.cap += 1;
+          }
+        }
+      };
+
+      // Phase A: parents whose sole uncancelled linked withholding is cancelled.
+      for (const c of candidates) {
+        if (c.sole) {
+          addEdge(wBase + c.g, dBase + divNodeOf.get(c.divIndex)!, 1, {
+            negIdx: c.negIdx,
+            divIndex: c.divIndex,
+            group: c.group,
+          });
+        }
+      }
+      augmentAll();
+
+      // Phase B: multi-withholding parents (only if spare capacity remains).
+      let hasMulti = false;
+      for (const c of candidates) {
+        if (!c.sole) {
+          hasMulti = true;
+          addEdge(wBase + c.g, dBase + divNodeOf.get(c.divIndex)!, 1, {
+            negIdx: c.negIdx,
+            divIndex: c.divIndex,
+            group: c.group,
+          });
+        }
+      }
+      if (hasMulti) augmentAll();
+
+      for (let g = 0; g < G; g++) {
+        for (const e of adj[wBase + g]!) {
+          if (e.negIdx !== undefined && e.cap === 0) {
+            markNegCancelled(e.negIdx);
+            chosenCancelledDivs.add(e.divIndex!);
+            e.group!.remainingSlots--;
+            need[g]!--;
+          }
         }
       }
     }
+
+    // Phase 3: remaining refunds cancel newly dead parents, then unlinked
+    // withholdings, then surviving-parent withholdings (highest index first).
+    whtChoiceGroups.forEach(({ remainingNegatives }, g) => {
+      if (need[g]! <= 0) return;
+      const dead: number[] = [];
+      const unlinkedNeg: number[] = [];
+      const surviving: number[] = [];
+      for (const negIdx of remainingNegatives) {
+        if (cancelled.has(negIdx)) continue;
+        const w = transactions[negIdx]!;
+        if (!w.dividendTransactionID) unlinkedNeg.push(negIdx);
+        else if (isDeadParent(w)) dead.push(negIdx);
+        else surviving.push(negIdx);
+      }
+      const order = [...dead.reverse(), ...unlinkedNeg.reverse(), ...surviving.reverse()];
+      for (let i = 0; i < need[g]!; i++) markNegCancelled(order[i]!);
+    });
   }
 
   // Collect surviving negative linked withholdings so a dividend group with

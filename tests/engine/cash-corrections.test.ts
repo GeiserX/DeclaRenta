@@ -333,4 +333,51 @@ describe("collapseCorrections with explicit dividendTransactionID links (issue #
       ["2025-06-10", "5.00"],
     ]);
   });
+
+  it("coordinates cancellation choices across multiple pending withholding groups regardless of group order", () => {
+    // Two dividend groups with 1 slot each (100 and 50) + surviving 70, and two
+    // pending withholding groups (-15 can cancel 100 or 50; -30 can only cancel 50).
+    // Must match -15 -> 100 and -30 -> 50 in both orderings (gross 220, WHT 65).
+    const orderA: CashTransaction[] = [
+      makeCashTx({ transactionID: "d100a", amount: "100", type: "Dividends" }),
+      makeCashTx({ transactionID: "w100a", amount: "-15", type: "Withholding Tax", dividendTransactionID: "d100a" }),
+      makeCashTx({ transactionID: "d100b", amount: "100", type: "Dividends" }),
+      makeCashTx({ transactionID: "w100b", amount: "-20", type: "Withholding Tax", dividendTransactionID: "d100b" }),
+      makeCashTx({ transactionID: "d100r", amount: "-100", type: "Dividends" }),
+      makeCashTx({ transactionID: "w15r", amount: "15", type: "Withholding Tax" }),
+      makeCashTx({ transactionID: "d50a", amount: "50", type: "Dividends" }),
+      makeCashTx({ transactionID: "w50a", amount: "-15", type: "Withholding Tax", dividendTransactionID: "d50a" }),
+      makeCashTx({ transactionID: "d50b", amount: "50", type: "Dividends" }),
+      makeCashTx({ transactionID: "w50b", amount: "-30", type: "Withholding Tax", dividendTransactionID: "d50b" }),
+      makeCashTx({ transactionID: "d50r", amount: "-50", type: "Dividends" }),
+      makeCashTx({ transactionID: "w30r", amount: "30", type: "Withholding Tax" }),
+      makeCashTx({ transactionID: "d70", amount: "70", type: "Dividends" }),
+      makeCashTx({ transactionID: "w70", amount: "-30", type: "Withholding Tax", dividendTransactionID: "d70" }),
+    ];
+    const orderB: CashTransaction[] = [
+      makeCashTx({ transactionID: "d50b", amount: "50", type: "Dividends" }),
+      makeCashTx({ transactionID: "w50b", amount: "-30", type: "Withholding Tax", dividendTransactionID: "d50b" }),
+      makeCashTx({ transactionID: "d50r", amount: "-50", type: "Dividends" }),
+      makeCashTx({ transactionID: "w30r", amount: "30", type: "Withholding Tax" }),
+      makeCashTx({ transactionID: "d50a", amount: "50", type: "Dividends" }),
+      makeCashTx({ transactionID: "w50a", amount: "-15", type: "Withholding Tax", dividendTransactionID: "d50a" }),
+      makeCashTx({ transactionID: "d70", amount: "70", type: "Dividends" }),
+      makeCashTx({ transactionID: "w70", amount: "-30", type: "Withholding Tax", dividendTransactionID: "d70" }),
+      makeCashTx({ transactionID: "d100a", amount: "100", type: "Dividends" }),
+      makeCashTx({ transactionID: "w100a", amount: "-15", type: "Withholding Tax", dividendTransactionID: "d100a" }),
+      makeCashTx({ transactionID: "d100b", amount: "100", type: "Dividends" }),
+      makeCashTx({ transactionID: "w100b", amount: "-20", type: "Withholding Tax", dividendTransactionID: "d100b" }),
+      makeCashTx({ transactionID: "d100r", amount: "-100", type: "Dividends" }),
+      makeCashTx({ transactionID: "w15r", amount: "15", type: "Withholding Tax" }),
+    ];
+
+    for (const raw of [orderA, orderB]) {
+      const collapsed = collapseCorrections(raw);
+      const entries = calculateDividends(collapsed, rates);
+      const gross = entries.reduce((sum, e) => sum + Number(e.grossAmountEur.toString()), 0);
+      const wht = entries.reduce((sum, e) => sum + Number(e.withholdingTaxEur.toString()), 0);
+      expect(gross).toBe(220);
+      expect(wht).toBe(65);
+    }
+  });
 });
